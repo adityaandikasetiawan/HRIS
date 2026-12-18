@@ -1,0 +1,707 @@
+export type DataScope = 'ALL' | 'DEPARTMENT' | 'TEAM' | 'OWN' | 'ASSIGNED';
+
+export type Gender = 'MALE' | 'FEMALE' | 'OTHER';
+export type MaritalStatus = 'SINGLE' | 'MARRIED' | 'DIVORCED' | 'WIDOWED';
+export type EmploymentType = 'PERMANENT' | 'CONTRACT' | 'PROBATION' | 'INTERNSHIP' | 'PART_TIME';
+export type EmploymentStatus = 'ACTIVE' | 'PROBATION' | 'ON_LEAVE' | 'RESIGNED' | 'TERMINATED' | 'INACTIVE';
+export type AttendanceStatus = 'PRESENT' | 'LATE' | 'HALF_DAY' | 'ON_LEAVE' | 'ABSENT';
+export type WorkMode = 'WFO' | 'WFH' | 'FIELD';
+export type LeaveType = 'ANNUAL' | 'SICK' | 'MATERNITY' | 'UNPAID' | 'EMERGENCY';
+export type LeaveStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+export type PayrollStatus = 'DRAFT' | 'APPROVED' | 'PAID';
+export type ReimbursementCategory = 'TRAVEL' | 'MEDICAL' | 'MEAL' | 'EQUIPMENT' | 'OTHER';
+export type ReimbursementStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'PAID';
+export type OvertimeRateType = 'WEEKDAY' | 'WEEKEND' | 'HOLIDAY';
+export type OvertimeStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+export type AssetCategory = 'LAPTOP' | 'MONITOR' | 'MOBILE' | 'VEHICLE' | 'FURNITURE' | 'OTHER';
+export type AssetStatus = 'AVAILABLE' | 'ASSIGNED' | 'MAINTENANCE' | 'RETIRED';
+export type AssetCondition = 'NEW' | 'GOOD' | 'FAIR' | 'DAMAGED';
+export type TaskStatus = 'TODO' | 'IN_PROGRESS' | 'IN_REVIEW' | 'DONE';
+export type TaskPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+
+export interface PaginationMeta {
+  page: number;
+  per_page: number;
+  total: number;
+  total_pages: number;
+}
+
+export interface ApiResponse<T> {
+  success: boolean;
+  data: T;
+  meta?: PaginationMeta | null;
+}
+
+export interface ApiErrorBody {
+  success: false;
+  error: {
+    code: string;
+    message: string;
+    details?: unknown;
+  };
+}
+
+export interface RoleSummary {
+  id: string;
+  code: string;
+  name: string;
+}
+
+export interface PermissionGrant {
+  code: string;
+  data_scope: DataScope;
+}
+
+export interface AuthenticatedUser {
+  id: string;
+  email: string;
+  full_name: string;
+  is_active: boolean;
+  employee_id: string | null;
+  department_id: string | null;
+  roles: RoleSummary[];
+  permissions: PermissionGrant[];
+}
+
+export interface AuthSessionResponse {
+  user: AuthenticatedUser;
+  csrf_token: string;
+}
+
+export interface SessionInfo {
+  id: string;
+  ip_address: string | null;
+  user_agent: string | null;
+  created_at: string;
+  expires_at: string;
+  is_current: boolean;
+}
+
+export interface UserListItem {
+  id: string;
+  email: string;
+  full_name: string;
+  is_active: boolean;
+  last_login_at: string | null;
+  created_at: string;
+  updated_at: string;
+  roles: RoleSummary[];
+  employee_id: string | null;
+  employee_number: string | null;
+}
+
+export interface PermissionItem {
+  id: string;
+  module: string;
+  action: string;
+  code: string;
+  description: string | null;
+}
+
+export interface RolePermissionItem {
+  permission_id: string;
+  code: string;
+  module: string;
+  action: string;
+  description: string | null;
+  data_scope: DataScope;
+}
+
+export interface RoleDetail {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  is_system: boolean;
+  is_active: boolean;
+  user_count: number;
+  permission_count: number;
+  created_at: string;
+  updated_at: string;
+  permissions: RolePermissionItem[];
+}
+
+export interface BranchItem {
+  id: string;
+  branch_code: string;
+  branch_name: string;
+  address: string | null;
+  city: string | null;
+  province: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DepartmentItem {
+  id: string;
+  department_code: string;
+  department_name: string;
+  description: string | null;
+  head_of_department_id: string | null;
+  head_of_department_name: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DivisionItem {
+  id: string;
+  department_id: string;
+  department_code: string;
+  department_name: string;
+  division_code: string;
+  division_name: string;
+  description: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface JobLevelItem {
+  id: string;
+  level_code: string;
+  level_name: string;
+  description: string | null;
+  sort_order: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PositionItem {
+  id: string;
+  position_code: string;
+  position_name: string;
+  job_level_id: string;
+  level_code: string;
+  level_name: string;
+  description: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EmployeeListItem {
+  id: string;
+  user_id: string | null;
+  employee_number: string;
+  full_name: string;
+  preferred_name: string | null;
+  company_email: string | null;
+  phone_number: string | null;
+  join_date: string;
+  employment_type: EmploymentType;
+  employment_status: EmploymentStatus;
+  branch_id: string;
+  branch_name: string;
+  department_id: string;
+  department_name: string;
+  division_id: string | null;
+  division_name: string | null;
+  position_id: string;
+  position_name: string;
+  job_level_id: string;
+  job_level_name: string;
+  direct_manager_id: string | null;
+  direct_manager_name: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EmployeeAddressDto {
+  id?: string;
+  address_type: string;
+  street_address: string;
+  city?: string | null;
+  province?: string | null;
+  postal_code?: string | null;
+  country?: string | null;
+  is_primary: boolean;
+}
+
+export interface EmployeeContactDto {
+  id?: string;
+  contact_type: string;
+  contact_name: string;
+  relationship?: string | null;
+  phone_number: string;
+  email?: string | null;
+  is_primary: boolean;
+}
+
+export interface EmploymentContractDto {
+  id: string;
+  contract_number: string | null;
+  employment_type: EmploymentType;
+  start_date: string;
+  end_date: string | null;
+  probation_end_date: string | null;
+  status: string;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface EmployeeDetail extends EmployeeListItem {
+  gender: Gender | null;
+  place_of_birth: string | null;
+  date_of_birth: string | null;
+  marital_status: MaritalStatus | null;
+  nationality: string | null;
+  personal_email: string | null;
+  has_profile_photo: boolean;
+  contract_start_date: string | null;
+  contract_end_date: string | null;
+  probation_end_date: string | null;
+  addresses: EmployeeAddressDto[];
+  contacts: EmployeeContactDto[];
+  contracts: EmploymentContractDto[];
+}
+
+export interface EmployeeHistoryItem {
+  id: string;
+  employee_id: string;
+  change_type: string;
+  effective_date: string;
+  previous_values: Record<string, unknown>;
+  new_values: Record<string, unknown>;
+  branch_id: string | null;
+  branch_name: string | null;
+  department_id: string | null;
+  department_name: string | null;
+  division_id: string | null;
+  division_name: string | null;
+  position_id: string | null;
+  position_name: string | null;
+  job_level_id: string | null;
+  job_level_name: string | null;
+  direct_manager_id: string | null;
+  direct_manager_name: string | null;
+  employment_type: EmploymentType | null;
+  employment_status: EmploymentStatus | null;
+  reason: string | null;
+  changed_by: string | null;
+  changed_by_name: string | null;
+  created_at: string;
+}
+
+export interface EmployeeDocumentItem {
+  id: string;
+  employee_id: string;
+  document_type: string;
+  title: string;
+  file_name: string;
+  mime_type: string;
+  file_size_bytes: number;
+  uploaded_by: string | null;
+  uploaded_by_name: string | null;
+  created_at: string;
+}
+
+export interface DashboardOverview {
+  metrics: {
+    total_employees: number;
+    active_employees: number;
+    inactive_employees: number;
+    new_hires_30d: number;
+  };
+  by_department: Array<{
+    department_id: string;
+    department_name: string;
+    count: number;
+  }>;
+  by_employment_status: Array<{
+    employment_status: string;
+    count: number;
+  }>;
+  recent_activities: Array<{
+    id: string;
+    employee_id: string;
+    employee_number: string;
+    employee_name: string;
+    change_type: string;
+    effective_date: string;
+    reason: string | null;
+    changed_by_name: string | null;
+    created_at: string;
+  }>;
+  pending_approvals: {
+    leave: number;
+    overtime: number;
+    reimbursement: number;
+    payroll_draft: number;
+  };
+  attendance_today_by_department: Array<{
+    department_name: string;
+    present: number;
+    late: number;
+    leave_or_absent: number;
+    total_employees: number;
+  }>;
+  compensation_trend_6m: Array<{
+    month: string;
+    payroll_net: number;
+    overtime_and_reimb: number;
+  }>;
+  overtime_by_department: Array<{
+    department_name: string;
+    hours: number;
+    estimated_pay: number;
+  }>;
+  kpi_ranking: Array<{
+    rank: number;
+    employee_id: string;
+    employee_number: string;
+    employee_name: string;
+    department_name: string;
+    position_name: string;
+    kpi_score: number;
+    attendance_score: number;
+    task_completion_rate: number;
+  }>;
+}
+
+export interface AuditLogItem {
+  id: string;
+  user_id: string | null;
+  user_email: string | null;
+  user_name: string | null;
+  action: string;
+  module: string;
+  entity_type: string;
+  entity_id: string | null;
+  previous_value: unknown;
+  new_value: unknown;
+  ip_address: string | null;
+  user_agent: string | null;
+  request_id: string | null;
+  created_at: string;
+}
+
+export interface AttendanceRecord {
+  id: string;
+  employee_id: string;
+  employee_number: string;
+  employee_name: string;
+  department_id: string;
+  department_name: string;
+  branch_name: string;
+  position_name: string;
+  attendance_date: string;
+  clock_in: string | null;
+  clock_out: string | null;
+  work_hours: number | null;
+  status: AttendanceStatus;
+  work_mode: WorkMode;
+  notes: string | null;
+  updated_by_name: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AttendanceSummary {
+  date: string;
+  total_tracked: number;
+  present_count: number;
+  late_count: number;
+  absent_or_leave_count: number;
+  avg_work_hours: number;
+  my_today: AttendanceRecord | null;
+}
+
+export interface LeaveBalanceItem {
+  leave_type: LeaveType;
+  label: string;
+  entitled_days: number;
+  used_days: number;
+  pending_days: number;
+  remaining_days: number;
+}
+
+export interface LeaveRequestItem {
+  id: string;
+  employee_id: string;
+  employee_number: string;
+  employee_name: string;
+  department_id: string;
+  department_name: string;
+  position_name: string;
+  leave_type: LeaveType;
+  start_date: string;
+  end_date: string;
+  total_days: number;
+  reason: string;
+  status: LeaveStatus;
+  reviewed_by_name: string | null;
+  reviewed_at: string | null;
+  review_notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LeaveOverview {
+  pending_count: number;
+  approved_this_month: number;
+  on_leave_today: number;
+  total_requests: number;
+  my_balances: LeaveBalanceItem[];
+}
+
+export interface PayrollItem {
+  id: string;
+  period: string;
+  employee_id: string;
+  employee_number: string;
+  employee_name: string;
+  department_id: string;
+  department_name: string;
+  position_name: string;
+  base_salary: number;
+  allowances: number;
+  overtime_pay: number;
+  deductions: number;
+  tax_pph21: number;
+  net_salary: number;
+  status: PayrollStatus;
+  paid_at: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PayrollOverview {
+  period: string;
+  total_gross: number;
+  total_deductions: number;
+  total_net: number;
+  employee_count: number;
+  draft_count: number;
+  approved_count: number;
+  paid_count: number;
+}
+
+export interface ReimbursementItem {
+  id: string;
+  employee_id: string;
+  employee_number: string;
+  employee_name: string;
+  department_id: string;
+  department_name: string;
+  position_name: string;
+  title: string;
+  category: ReimbursementCategory;
+  expense_date: string;
+  amount: number;
+  description: string | null;
+  receipt_name: string | null;
+  status: ReimbursementStatus;
+  reviewed_by_name: string | null;
+  reviewed_at: string | null;
+  review_notes: string | null;
+  paid_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReimbursementOverview {
+  pending_count: number;
+  pending_amount: number;
+  approved_amount: number;
+  paid_amount: number;
+  total_claims: number;
+}
+
+export interface OvertimeItem {
+  id: string;
+  employee_id: string;
+  employee_number: string;
+  employee_name: string;
+  department_id: string;
+  department_name: string;
+  position_name: string;
+  overtime_date: string;
+  start_time: string;
+  end_time: string;
+  total_hours: number;
+  rate_type: OvertimeRateType;
+  estimated_pay: number;
+  reason: string;
+  status: OvertimeStatus;
+  reviewed_by_name: string | null;
+  reviewed_at: string | null;
+  review_notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface OvertimeOverview {
+  pending_count: number;
+  approved_hours_month: number;
+  total_estimated_pay: number;
+  total_requests: number;
+}
+
+export interface AssetItem {
+  id: string;
+  asset_code: string;
+  asset_name: string;
+  category: AssetCategory;
+  serial_number: string | null;
+  brand_model: string | null;
+  purchase_date: string | null;
+  purchase_value: number;
+  condition: AssetCondition;
+  status: AssetStatus;
+  assigned_to_id: string | null;
+  assigned_to_number: string | null;
+  assigned_to_name: string | null;
+  assigned_department_name: string | null;
+  assigned_date: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AssetOverview {
+  total_assets: number;
+  assigned_count: number;
+  available_count: number;
+  maintenance_count: number;
+  total_value: number;
+}
+
+export interface TaskItem {
+  id: string;
+  task_code: string;
+  title: string;
+  description: string | null;
+  assignee_id: string | null;
+  assignee_number: string | null;
+  assignee_name: string | null;
+  department_id: string;
+  department_name: string;
+  priority: TaskPriority;
+  status: TaskStatus;
+  due_date: string | null;
+  created_by_name: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TaskOverview {
+  total_tasks: number;
+  todo_count: number;
+  in_progress_count: number;
+  done_count: number;
+  overdue_count: number;
+}
+
+export type CareerMovementType =
+  | 'PROMOTION'
+  | 'TRANSFER'
+  | 'JOB_LEVEL_CHANGE'
+  | 'ROLE_CHANGE'
+  | 'CONTRACT_RENEWAL'
+  | 'CONFIRMATION';
+
+export type CareerMovementStatus = 'PLANNED' | 'EFFECTIVE' | 'CANCELLED';
+
+export interface CareerMovementItem {
+  id: string;
+  movement_code: string;
+  employee_id: string;
+  employee_number: string;
+  employee_name: string;
+  movement_type: CareerMovementType;
+  effective_date: string;
+  status: CareerMovementStatus;
+  previous_department_id: string;
+  previous_department_name: string;
+  new_department_id: string;
+  new_department_name: string;
+  previous_position_id: string;
+  previous_position_name: string;
+  new_position_id: string;
+  new_position_name: string;
+  previous_job_level_id: string;
+  previous_job_level_name: string;
+  new_job_level_id: string;
+  new_job_level_name: string;
+  previous_branch_id: string | null;
+  previous_branch_name: string | null;
+  new_branch_id: string | null;
+  new_branch_name: string | null;
+  reason: string | null;
+  notes: string | null;
+  approved_by_name: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CareerOverview {
+  total_movements: number;
+  promotions_count: number;
+  transfers_count: number;
+  planned_count: number;
+  effective_count: number;
+}
+
+export type RecruitmentJobStatus = 'DRAFT' | 'OPEN' | 'PAUSED' | 'CLOSED';
+
+export type RecruitmentCandidateStage =
+  | 'APPLIED'
+  | 'SCREENING'
+  | 'INTERVIEW'
+  | 'OFFER'
+  | 'HIRED'
+  | 'REJECTED';
+
+export interface JobPostingItem {
+  id: string;
+  job_code: string;
+  title: string;
+  department_id: string;
+  department_name: string;
+  position_id: string;
+  position_name: string;
+  branch_id: string | null;
+  branch_name: string | null;
+  employment_type: EmploymentType;
+  work_mode: WorkMode;
+  headcount: number;
+  hired_count: number;
+  applicant_count: number;
+  status: RecruitmentJobStatus;
+  closing_date: string | null;
+  description: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RecruitmentApplicantItem {
+  id: string;
+  applicant_code: string;
+  job_posting_id: string;
+  job_code: string;
+  job_title: string;
+  department_id: string;
+  department_name: string;
+  full_name: string;
+  email: string;
+  phone: string | null;
+  source: string;
+  stage: RecruitmentCandidateStage;
+  applied_date: string;
+  expected_salary: number | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RecruitmentOverview {
+  open_positions: number;
+  total_applicants: number;
+  in_interview_count: number;
+  hired_count: number;
+}

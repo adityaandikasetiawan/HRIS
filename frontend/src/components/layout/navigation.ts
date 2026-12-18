@@ -1,0 +1,244 @@
+import type { LucideIcon } from 'lucide-react';
+import {
+  AlarmClockPlus,
+  Briefcase,
+  Building2,
+  CalendarCheck,
+  CheckSquare,
+  Clock,
+  FileBarChart2,
+  FileClock,
+  GitBranch,
+  Layers,
+  LayoutDashboard,
+  MapPin,
+  Package,
+  Receipt,
+  Settings,
+  Shield,
+  Target,
+  TrendingUp,
+  UserCog,
+  UserPlus,
+  Users,
+  Wallet,
+  Workflow,
+} from 'lucide-react';
+
+export interface NavChildItemConfig {
+  label: string;
+  to: string;
+  icon: LucideIcon;
+  permission?: string;
+  enabled?: boolean;
+  hideForOwnScope?: boolean;
+}
+
+export interface NavItemConfig {
+  label: string;
+  to?: string;
+  icon: LucideIcon;
+  permission?: string;
+  enabled?: boolean;
+  children?: NavChildItemConfig[];
+}
+
+export const SIDEBAR_NAVIGATION: NavItemConfig[] = [
+  {
+    label: 'Dashboard',
+    to: '/dashboard',
+    icon: LayoutDashboard,
+    permission: 'dashboard.read',
+    enabled: true,
+  },
+  {
+    label: 'Organization',
+    icon: Building2,
+    permission: 'organization.read',
+    enabled: true,
+    children: [
+      {
+        label: 'Branches',
+        to: '/organization/branches',
+        icon: MapPin,
+        permission: 'organization.read',
+      },
+      {
+        label: 'Departments',
+        to: '/organization/departments',
+        icon: Building2,
+        permission: 'organization.read',
+      },
+      {
+        label: 'Divisions',
+        to: '/organization/divisions',
+        icon: GitBranch,
+        permission: 'organization.read',
+      },
+      {
+        label: 'Positions',
+        to: '/organization/positions',
+        icon: Briefcase,
+        permission: 'organization.read',
+      },
+      {
+        label: 'Job Levels',
+        to: '/organization/job-levels',
+        icon: Layers,
+        permission: 'organization.read',
+      },
+    ],
+  },
+  {
+    label: 'Management',
+    icon: Users,
+    enabled: true,
+    children: [
+      {
+        label: 'Employees',
+        to: '/employees',
+        icon: Users,
+        permission: 'employee.read',
+        hideForOwnScope: true,
+      },
+      {
+        label: 'Attendance',
+        to: '/attendance',
+        icon: Clock,
+        permission: 'attendance.read',
+      },
+      {
+        label: 'Leave',
+        to: '/leave',
+        icon: CalendarCheck,
+        permission: 'leave.read',
+      },
+      {
+        label: 'Overtime',
+        to: '/overtime',
+        icon: AlarmClockPlus,
+        permission: 'overtime.read',
+      },
+      {
+        label: 'Payroll',
+        to: '/payroll',
+        icon: Wallet,
+        permission: 'payroll.read',
+        hideForOwnScope: true,
+      },
+      {
+        label: 'Reimbursement',
+        to: '/reimbursement',
+        icon: Receipt,
+        permission: 'reimbursement.read',
+      },
+      {
+        label: 'Inventory',
+        to: '/inventory',
+        icon: Package,
+        permission: 'asset.read',
+        hideForOwnScope: true,
+      },
+      {
+        label: 'Task Management',
+        to: '/tasks',
+        icon: CheckSquare,
+        permission: 'task.read',
+      },
+      {
+        label: 'Career',
+        to: '/career',
+        icon: TrendingUp,
+        permission: 'career.read',
+      },
+      {
+        label: 'Recruitment',
+        to: '/recruitment',
+        icon: UserPlus,
+        permission: 'recruitment.read',
+      },
+    ],
+  },
+  // Phase 2+ modules registered for future enablement (hidden in Phase 1 — zero dead UI)
+  {
+    label: 'Workflow',
+    to: '/workflow',
+    icon: Workflow,
+    permission: 'workflow.read',
+    enabled: false,
+  },
+  {
+    label: 'Performance',
+    to: '/performance',
+    icon: Target,
+    permission: 'performance.read',
+    enabled: false,
+  },
+  {
+    label: 'Reports',
+    to: '/reports',
+    icon: FileBarChart2,
+    permission: 'reports.read',
+    enabled: false,
+  },
+  {
+    label: 'Settings',
+    icon: Settings,
+    enabled: true,
+    children: [
+      {
+        label: 'User Management',
+        to: '/settings/users',
+        icon: UserCog,
+        permission: 'user.read',
+      },
+      {
+        label: 'Role Management',
+        to: '/settings/roles',
+        icon: Shield,
+        permission: 'role.read',
+      },
+      {
+        label: 'Audit Logs',
+        to: '/settings/audit-logs',
+        icon: FileClock,
+        permission: 'audit.read',
+      },
+    ],
+  },
+];
+
+export function filterNavigationByPermission(
+  items: NavItemConfig[],
+  hasPermission: (code: string) => boolean,
+  permissionScope?: (code: string) => string | null
+): NavItemConfig[] {
+  const result: NavItemConfig[] = [];
+  for (const item of items) {
+    if (item.enabled === false) {
+      continue;
+    }
+    if (item.permission && !hasPermission(item.permission)) {
+      continue;
+    }
+    if (item.children) {
+      const visibleChildren = item.children.filter(
+        (child) =>
+          child.enabled !== false &&
+          (!child.permission || hasPermission(child.permission)) &&
+          !(
+            child.hideForOwnScope &&
+            child.permission &&
+            permissionScope?.(child.permission) === 'OWN'
+          )
+      );
+      if (visibleChildren.length === 0) {
+        continue;
+      }
+      result.push({ ...item, children: visibleChildren });
+    } else {
+      result.push(item);
+    }
+  }
+  return result;
+}

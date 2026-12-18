@@ -1,0 +1,325 @@
+import { lazy, Suspense } from 'react';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
+import { AppLayout } from '@/components/layout/AppLayout';
+import { LoadingState } from '@/components/shared';
+import { LoginPage } from '@/features/auth/LoginPage';
+
+const DashboardPage = lazy(() => import('@/features/dashboard/DashboardPage'));
+const AccountSecurityPage = lazy(() => import('@/features/auth/AccountSecurityPage'));
+const AuditLogsPage = lazy(() => import('@/features/audit/AuditLogsPage'));
+const UsersPage = lazy(() => import('@/features/users/UsersPage'));
+const RolesPage = lazy(() => import('@/features/roles/RolesPage'));
+const PermissionsPage = lazy(() => import('@/features/roles/PermissionsPage'));
+const BranchesPage = lazy(() => import('@/features/organization/BranchesPage'));
+const DepartmentsPage = lazy(() => import('@/features/organization/DepartmentsPage'));
+const DivisionsPage = lazy(() => import('@/features/organization/DivisionsPage'));
+const PositionsPage = lazy(() => import('@/features/organization/PositionsPage'));
+const JobLevelsPage = lazy(() => import('@/features/organization/JobLevelsPage'));
+const EmployeeListPage = lazy(() => import('@/features/employees/EmployeeListPage'));
+const EmployeeDetailPage = lazy(() => import('@/features/employees/EmployeeDetailPage'));
+const CreateEmployeePage = lazy(() => import('@/features/employees/CreateEmployeePage'));
+const EditEmployeePage = lazy(() => import('@/features/employees/EditEmployeePage'));
+const EmployeeHistoryPage = lazy(() => import('@/features/employees/EmployeeHistoryPage'));
+const AttendancePage = lazy(() => import('@/features/attendance/AttendancePage'));
+const LeavePage = lazy(() => import('@/features/leave/LeavePage'));
+const OvertimePage = lazy(() => import('@/features/overtime/OvertimePage'));
+const PayrollPage = lazy(() => import('@/features/payroll/PayrollPage'));
+const ReimbursementPage = lazy(() => import('@/features/reimbursement/ReimbursementPage'));
+const AssetsPage = lazy(() => import('@/features/assets/AssetsPage'));
+const TasksPage = lazy(() => import('@/features/tasks/TasksPage'));
+const CareerPage = lazy(() => import('@/features/career/CareerPage'));
+const RecruitmentPage = lazy(() => import('@/features/recruitment/RecruitmentPage'));
+
+function LazyRoute({ children }: { children: React.ReactNode }) {
+  return <Suspense fallback={<LoadingState label="Loading view..." />}>{children}</Suspense>;
+}
+
+export default function App() {
+  return (
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+
+      <Route
+        path="/"
+        element={
+          <ProtectedRoute>
+            <AppLayout />
+          </ProtectedRoute>
+        }
+      >
+        <Route index element={<Navigate to="/dashboard" replace />} />
+        <Route
+          path="dashboard"
+          element={
+            <ProtectedRoute requiredPermission="dashboard.read">
+              <LazyRoute>
+                <DashboardPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="organization/branches"
+          element={
+            <ProtectedRoute requiredPermission="organization.read">
+              <LazyRoute>
+                <BranchesPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="organization/departments"
+          element={
+            <ProtectedRoute requiredPermission="organization.read">
+              <LazyRoute>
+                <DepartmentsPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="organization/divisions"
+          element={
+            <ProtectedRoute requiredPermission="organization.read">
+              <LazyRoute>
+                <DivisionsPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="organization/positions"
+          element={
+            <ProtectedRoute requiredPermission="organization.read">
+              <LazyRoute>
+                <PositionsPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="organization/job-levels"
+          element={
+            <ProtectedRoute requiredPermission="organization.read">
+              <LazyRoute>
+                <JobLevelsPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="employees"
+          element={
+            <ProtectedRoute requiredPermission="employee.read">
+              <LazyRoute>
+                <EmployeeListPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="employees/new"
+          element={
+            <ProtectedRoute requiredPermission="employee.create">
+              <LazyRoute>
+                <CreateEmployeePage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="employees/:id"
+          element={
+            <ProtectedRoute requiredPermission="employee.read">
+              <LazyRoute>
+                <EmployeeDetailPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="employees/:id/edit"
+          element={
+            <ProtectedRoute requiredPermission="employee.update">
+              <LazyRoute>
+                <EditEmployeePage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="employees/:id/history"
+          element={
+            <ProtectedRoute requiredPermission="employee.read">
+              <LazyRoute>
+                <EmployeeHistoryPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="attendance"
+          element={
+            <ProtectedRoute requiredPermission="attendance.read">
+              <LazyRoute>
+                <AttendancePage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="leave"
+          element={
+            <ProtectedRoute requiredPermission="leave.read">
+              <LazyRoute>
+                <LeavePage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="overtime"
+          element={
+            <ProtectedRoute requiredPermission="overtime.read">
+              <LazyRoute>
+                <OvertimePage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="payroll"
+          element={
+            <ProtectedRoute requiredPermission="payroll.read">
+              <LazyRoute>
+                <PayrollPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="reimbursement"
+          element={
+            <ProtectedRoute requiredPermission="reimbursement.read">
+              <LazyRoute>
+                <ReimbursementPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="inventory"
+          element={
+            <ProtectedRoute requiredPermission="asset.read">
+              <LazyRoute>
+                <AssetsPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="tasks"
+          element={
+            <ProtectedRoute requiredPermission="task.read">
+              <LazyRoute>
+                <TasksPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="career"
+          element={
+            <ProtectedRoute requiredPermission="career.read">
+              <LazyRoute>
+                <CareerPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="recruitment"
+          element={
+            <ProtectedRoute requiredPermission="recruitment.read">
+              <LazyRoute>
+                <RecruitmentPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="settings/users"
+          element={
+            <ProtectedRoute requiredPermission="user.read">
+              <LazyRoute>
+                <UsersPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="settings/roles"
+          element={
+            <ProtectedRoute requiredPermission="role.read">
+              <LazyRoute>
+                <RolesPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="settings/permissions"
+          element={
+            <ProtectedRoute requiredPermission="permission.read">
+              <LazyRoute>
+                <PermissionsPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="settings/audit-logs"
+          element={
+            <ProtectedRoute requiredPermission="audit.read">
+              <LazyRoute>
+                <AuditLogsPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="profile"
+          element={
+            <LazyRoute>
+              <AccountSecurityPage />
+            </LazyRoute>
+          }
+        />
+        <Route
+          path="settings/security"
+          element={
+            <LazyRoute>
+              <AccountSecurityPage />
+            </LazyRoute>
+          }
+        />
+      </Route>
+
+      <Route path="*" element={<Navigate to="/dashboard" replace />} />
+    </Routes>
+  );
+}
