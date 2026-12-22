@@ -16,6 +16,8 @@ const DepartmentsPage = lazy(() => import('@/features/organization/DepartmentsPa
 const DivisionsPage = lazy(() => import('@/features/organization/DivisionsPage'));
 const PositionsPage = lazy(() => import('@/features/organization/PositionsPage'));
 const JobLevelsPage = lazy(() => import('@/features/organization/JobLevelsPage'));
+const OrgStructurePage = lazy(() => import('@/features/organization/OrgStructurePage'));
+const OrgPlacementPage = lazy(() => import('@/features/organization/OrgPlacementPage'));
 const EmployeeListPage = lazy(() => import('@/features/employees/EmployeeListPage'));
 const EmployeeDetailPage = lazy(() => import('@/features/employees/EmployeeDetailPage'));
 const CreateEmployeePage = lazy(() => import('@/features/employees/CreateEmployeePage'));
@@ -106,6 +108,26 @@ export default function App() {
             <ProtectedRoute requiredPermission="organization.read">
               <LazyRoute>
                 <JobLevelsPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="organization/structure"
+          element={
+            <ProtectedRoute requiredPermission="organization.read">
+              <LazyRoute>
+                <OrgStructurePage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="organization/placements"
+          element={
+            <ProtectedRoute requiredPermission="organization.read">
+              <LazyRoute>
+                <OrgPlacementPage />
               </LazyRoute>
             </ProtectedRoute>
           }

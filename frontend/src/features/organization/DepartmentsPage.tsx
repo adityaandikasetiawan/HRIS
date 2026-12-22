@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import { useAuth } from '@/app/auth-context';
 import { apiRequest, ApiError } from '@/lib/api-client';
 import type { DepartmentItem, EmployeeListItem } from '@/types/api';
 import { FormField, SearchableSelect } from '@/components/shared';
@@ -30,9 +31,12 @@ function DepartmentForm({
   onSuccess: () => void;
   onCancel: () => void;
 }) {
+  const { hasPermission } = useAuth();
+  const canReadEmployees = hasPermission('employee.read');
   const { notifySuccess, notifyError } = useToast();
   const employeesQuery = useQuery({
     queryKey: ['employees', 'lookup-active'],
+    enabled: canReadEmployees,
     queryFn: async () =>
       (await apiRequest<EmployeeListItem[]>('/employees?per_page=100&is_active=true')).data,
   });
@@ -92,14 +96,23 @@ function DepartmentForm({
           <Input id="department_name" placeholder="Engineering" {...register('department_name')} />
         </FormField>
       </div>
-      <FormField label="Head of Department" htmlFor="head_of_department_id">
+      <FormField
+        label="Head of Department"
+        htmlFor="head_of_department_id"
+        hint={
+          !canReadEmployees
+            ? 'Requires employee.read permission to browse employee directory.'
+            : undefined
+        }
+      >
         <SearchableSelect
           id="head_of_department_id"
           value={watch('head_of_department_id') ?? ''}
           onChange={(val) => setValue('head_of_department_id', val)}
-          placeholder="Unassigned"
+          placeholder={canReadEmployees ? 'Unassigned' : 'Employee lookup unavailable'}
           searchPlaceholder="Search employee..."
           allowClear
+          disabled={!canReadEmployees}
           options={(employeesQuery.data ?? []).map((emp) => ({
             value: emp.id,
             label: emp.full_name,
