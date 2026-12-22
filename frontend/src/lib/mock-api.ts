@@ -4656,6 +4656,95 @@ export async function handleMockRequest<T>(
     return { success: true, data: hydrateEmployeeDetail(emp) as T };
   }
 
+  // TODO: hapus fallback setelah HRS-76 & HRS-77 selesai
+  const empPlacementMatch = pathname.match(/^\/employees\/([^/]+)\/placement$/);
+  if (empPlacementMatch && m === 'PATCH') {
+    const authed = requireAuth();
+    const hasOrgUpdate = authed.permissions.some((perm) => perm.code === 'organization.update');
+    const hasEmpUpdate = authed.permissions.some((perm) => perm.code === 'employee.update');
+    if (!hasOrgUpdate && !hasEmpUpdate) {
+      throw new ApiError(403, 'FORBIDDEN', 'Missing permission: organization.update or employee.update');
+    }
+    const emp = employeesStore.find((e) => e.id === empPlacementMatch[1]);
+    if (!emp) throw new ApiError(404, 'NOT_FOUND', 'Employee not found');
+
+    const p = body as {
+      branch_id: string;
+      department_id: string;
+      division_id?: string | null;
+      position_id: string;
+      job_level_id: string;
+      direct_manager_id?: string | null;
+      effective_date?: string | null;
+      reason?: string | null;
+    };
+
+    if (p.division_id) {
+      const div = divisionsStore.find((d) => d.id === p.division_id);
+      if (div && div.department_id !== p.department_id) {
+        throw new ApiError(422, 'VALIDATION_ERROR', 'Selected division does not belong to the selected department');
+      }
+    }
+    if (p.direct_manager_id && (p.direct_manager_id === emp.id || hasReportingCycle(emp.id, p.direct_manager_id))) {
+      throw new ApiError(422, 'VALIDATION_ERROR', 'Invalid direct manager: assignment would create an organizational reporting cycle');
+    }
+
+    const prevVals: Record<string, unknown> = {};
+    const newVals: Record<string, unknown> = {};
+    const track = (key: string, oldV: unknown, newV: unknown) => {
+      if (oldV !== newV) {
+        prevVals[key] = oldV;
+        newVals[key] = newV;
+      }
+    };
+    track('branch_id', emp.branch_id, p.branch_id);
+    track('department_id', emp.department_id, p.department_id);
+    track('division_id', emp.division_id, p.division_id || null);
+    track('position_id', emp.position_id, p.position_id);
+    track('job_level_id', emp.job_level_id, p.job_level_id);
+    track('direct_manager_id', emp.direct_manager_id, p.direct_manager_id || null);
+
+    emp.branch_id = p.branch_id;
+    emp.department_id = p.department_id;
+    emp.division_id = p.division_id || null;
+    emp.position_id = p.position_id;
+    emp.job_level_id = p.job_level_id;
+    emp.direct_manager_id = p.direct_manager_id || null;
+    emp.updated_at = nowIso();
+
+    if (Object.keys(newVals).length > 0) {
+      const changeType =
+        'position_id' in newVals || 'job_level_id' in newVals
+          ? 'POSITION_CHANGE'
+          : 'department_id' in newVals || 'branch_id' in newVals
+            ? 'TRANSFER'
+            : 'MANAGER_CHANGE';
+
+      historiesStore.unshift({
+        id: makeUuid('90000000'),
+        employee_id: emp.id,
+        change_type: changeType,
+        effective_date: p.effective_date || todayIso(),
+        previous_values: prevVals,
+        new_values: newVals,
+        branch_id: emp.branch_id,
+        department_id: emp.department_id,
+        division_id: emp.division_id,
+        position_id: emp.position_id,
+        job_level_id: emp.job_level_id,
+        direct_manager_id: emp.direct_manager_id,
+        employment_type: emp.employment_type,
+        employment_status: emp.employment_status,
+        reason: p.reason || null,
+        changed_by: authed.id,
+        created_at: nowIso(),
+      });
+    }
+
+    pushAudit(authed, 'UPDATE_EMPLOYEE_PLACEMENT', 'organization', 'employee', emp.id, prevVals, newVals);
+    return { success: true, data: hydrateEmployeeDetail(emp) as T };
+  }
+
   const empIdMatch = pathname.match(/^\/employees\/([^/]+)$/);
   if (empIdMatch) {
     const authed = requireAuth();

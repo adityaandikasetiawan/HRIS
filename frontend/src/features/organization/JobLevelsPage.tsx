@@ -14,7 +14,10 @@ const jobLevelSchema = z.object({
   level_code: z.string().min(1, 'Level code is required').max(50),
   level_name: z.string().min(2, 'Level name is required').max(150),
   description: z.string().optional(),
-  sort_order: z.coerce.number().int('Sort order must be an integer'),
+  sort_order: z.coerce
+    .number()
+    .int('Sort order must be an integer')
+    .min(1, 'Sort order must be at least 1'),
 });
 
 type JobLevelFormValues = z.infer<typeof jobLevelSchema>;
@@ -59,7 +62,7 @@ function JobLevelForm({
   };
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+    <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
         <FormField
           label="Level Code"
@@ -84,7 +87,7 @@ function JobLevelForm({
         error={errors.sort_order?.message}
         required
       >
-        <Input id="sort_order" type="number" {...register('sort_order')} />
+        <Input id="sort_order" type="number" min={1} {...register('sort_order')} />
       </FormField>
       <FormField label="Description" htmlFor="lvl_desc">
         <Input id="lvl_desc" {...register('description')} />

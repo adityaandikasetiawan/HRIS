@@ -1,10 +1,13 @@
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { Building2 } from 'lucide-react';
 import { z } from 'zod';
 import { apiRequest, ApiError } from '@/lib/api-client';
 import type { BranchItem } from '@/types/api';
 import { FormField } from '@/components/shared';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
 import { DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
@@ -103,15 +106,48 @@ function BranchForm({
   );
 }
 
+// TODO: integrasi setelah HRS-76 selesai — ganti profil perusahaan placeholder ini dengan GET /api/v1/companies saat tabel & endpoint companies tersedia di backend
+function CompanyProfileCard() {
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-start gap-3.5">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+            <Building2 className="h-5 w-5" />
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-display text-base font-semibold text-slate-900">
+                PT Smartify Enterprise Indonesia
+              </h2>
+              <Badge variant="info">Company Profile</Badge>
+              <Badge variant="secondary">Read-Only</Badge>
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Legal Entity Code: <span className="font-mono font-medium text-slate-700">CMP-001</span>{' '}
+              · NPWP: <span className="font-mono font-medium text-slate-700">01.234.567.8-012.000</span>{' '}
+              · HQ: Jakarta Selatan, DKI Jakarta
+            </p>
+          </div>
+        </div>
+        <p className="text-xs italic text-slate-400 sm:text-right">
+          Master perusahaan terkelola pusat (read-only)
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function BranchesPage() {
   return (
     <OrgCrudPage<BranchItem>
-      title="Branches"
-      description="Manage company offices and branch locations."
+      title="Company & Branches"
+      description="View company profile and manage office branch locations."
       entityLabel="Branch"
       endpoint="/branches"
       queryKeyBase="branches"
       defaultSortBy="branch_name"
+      topContent={<CompanyProfileCard />}
       getRecordName={(b) => b.branch_name}
       columns={[
         {

@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Edit2, Plus, Power, Trash2 } from 'lucide-react';
 import { useAuth } from '@/app/auth-context';
@@ -42,6 +42,7 @@ interface OrgCrudPageProps<T extends OrgRecordBase> {
   queryKeyBase: string;
   defaultSortBy: string;
   columns: ColumnDef<T>[];
+  topContent?: React.ReactNode;
   extraFilters?: React.ReactNode;
   extraQueryParams?: Record<string, string | undefined>;
   hasExtraFilters?: boolean;
@@ -62,6 +63,7 @@ export function OrgCrudPage<T extends OrgRecordBase>({
   queryKeyBase,
   defaultSortBy,
   columns,
+  topContent,
   extraFilters,
   extraQueryParams,
   hasExtraFilters = false,
@@ -83,6 +85,11 @@ export function OrgCrudPage<T extends OrgRecordBase>({
   const [statusFilter, setStatusFilter] = useState('');
   const [sortBy, setSortBy] = useState(defaultSortBy);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+
+  const extraQueryKey = JSON.stringify(extraQueryParams ?? {});
+  useEffect(() => {
+    setPage(1);
+  }, [extraQueryKey]);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<T | null>(null);
@@ -147,58 +154,62 @@ export function OrgCrudPage<T extends OrgRecordBase>({
       sortKey: 'is_active',
       render: (row) => <StatusBadge status={row.is_active} />,
     },
-    {
-      key: 'actions',
-      header: 'Actions',
-      className: 'text-right',
-      render: (row) => (
-        <div className="flex justify-end gap-1">
-          {canUpdate ? (
-            <>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="text-slate-600 hover:bg-indigo-50 hover:text-indigo-700"
-                onClick={() => {
-                  setEditingItem(row);
-                  setFormOpen(true);
-                }}
-              >
-                <Edit2 className="h-3.5 w-3.5" />
-                Edit
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className={
-                  row.is_active
-                    ? 'text-slate-500 hover:bg-amber-50 hover:text-amber-700'
-                    : 'text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800'
-                }
-                onClick={() => setStatusTarget(row)}
-              >
-                <Power className="h-3.5 w-3.5" />
-                {row.is_active ? 'Deactivate' : 'Activate'}
-              </Button>
-            </>
-          ) : null}
-          {canDelete ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-              onClick={() => setDeleteTarget(row)}
-              aria-label={`Delete ${getRecordName(row)}`}
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </Button>
-          ) : null}
-        </div>
-      ),
-    },
+    ...(canUpdate || canDelete
+      ? [
+          {
+            key: 'actions',
+            header: 'Actions',
+            className: 'text-right',
+            render: (row: T) => (
+              <div className="flex justify-end gap-1">
+                {canUpdate ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="text-slate-600 hover:bg-indigo-50 hover:text-indigo-700"
+                      onClick={() => {
+                        setEditingItem(row);
+                        setFormOpen(true);
+                      }}
+                    >
+                      <Edit2 className="h-3.5 w-3.5" />
+                      Edit
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className={
+                        row.is_active
+                          ? 'text-slate-500 hover:bg-amber-50 hover:text-amber-700'
+                          : 'text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800'
+                      }
+                      onClick={() => setStatusTarget(row)}
+                    >
+                      <Power className="h-3.5 w-3.5" />
+                      {row.is_active ? 'Deactivate' : 'Activate'}
+                    </Button>
+                  </>
+                ) : null}
+                {canDelete ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                    onClick={() => setDeleteTarget(row)}
+                    aria-label={`Delete ${getRecordName(row)}`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                ) : null}
+              </div>
+            ),
+          },
+        ]
+      : []),
   ];
 
   const meta: PaginationMeta | null | undefined = listQuery.data?.meta;
@@ -223,6 +234,8 @@ export function OrgCrudPage<T extends OrgRecordBase>({
           ) : null
         }
       />
+
+      {topContent}
 
       <FilterPanel
         hasActiveFilters={Boolean(search || statusFilter || hasExtraFilters)}
