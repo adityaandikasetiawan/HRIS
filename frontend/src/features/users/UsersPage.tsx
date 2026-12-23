@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { Edit2, Plus, Power } from 'lucide-react';
 import { useAuth } from '@/app/auth-context';
 import { apiRequest, ApiError, buildQueryString } from '@/lib/api-client';
-import { cn } from '@/lib/utils';
+import { cn, formatDateTimeDMY } from '@/lib/utils';
 import type { RoleDetail, UserListItem } from '@/types/api';
 import {
   ConfirmationDialog,
@@ -223,6 +223,15 @@ export function UsersPage() {
         ) : (
           <span className="text-xs italic text-slate-400">Not linked</span>
         ),
+    },
+    {
+      key: 'last_login_at',
+      header: 'Last Login',
+      render: (row) => (
+        <span className="whitespace-nowrap text-xs text-slate-500 tabular-nums">
+          {row.last_login_at ? formatDateTimeDMY(row.last_login_at) : 'Never'}
+        </span>
+      ),
     },
     {
       key: 'is_active',

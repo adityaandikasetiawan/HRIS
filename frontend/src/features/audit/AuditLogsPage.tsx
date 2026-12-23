@@ -33,6 +33,7 @@ import { useToast } from '@/components/ui/toast';
 const MODULE_OPTIONS = [
   { label: 'All', value: '' },
   { label: 'Auth', value: 'auth' },
+  { label: 'Security', value: 'security' },
   { label: 'Users', value: 'users' },
   { label: 'Roles', value: 'roles' },
   { label: 'Org', value: 'organization' },
@@ -253,7 +254,7 @@ export function AuditLogsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Audit Logs"
-        description="Immutable security and operational change trail across HRIS modules."
+        description="Immutable security and operational change trail across HRIS modules. Entries cannot be edited or deleted (BL-39-05)."
       />
 
       <FilterPanel>

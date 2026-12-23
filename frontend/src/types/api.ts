@@ -705,3 +705,98 @@ export interface RecruitmentOverview {
   in_interview_count: number;
   hired_count: number;
 }
+
+// HR-39 Security & Administration
+export type MfaMethod = 'TOTP' | 'EMAIL_OTP';
+
+export interface MfaStatus {
+  enabled: boolean;
+  required_by_policy: boolean;
+  method: MfaMethod | null;
+  enrolled_at: string | null;
+  recovery_codes_remaining: number;
+}
+
+export interface MfaEnrollmentResponse {
+  secret: string;
+  otpauth_uri: string;
+  recovery_codes: string[];
+}
+
+export type AccessReviewStatus = 'PENDING' | 'CERTIFIED' | 'REVOKED';
+
+export interface AccessReviewItem {
+  id: string;
+  cycle_name: string;
+  user_id: string;
+  user_name: string;
+  user_email: string;
+  role_codes: string[];
+  department_name: string;
+  last_login_at: string | null;
+  status: AccessReviewStatus;
+  reviewer_name: string | null;
+  reviewed_at: string | null;
+  decision_notes: string | null;
+  due_date: string;
+}
+
+export type DsarRequestType = 'ACCESS' | 'RECTIFICATION' | 'ERASURE' | 'PORTABILITY';
+export type DsarStatus = 'SUBMITTED' | 'IN_REVIEW' | 'COMPLETED' | 'REJECTED';
+
+export interface DataSubjectRequestItem {
+  id: string;
+  request_code: string;
+  subject_name: string;
+  subject_email: string;
+  employee_number: string | null;
+  request_type: DsarRequestType;
+  status: DsarStatus;
+  reason: string;
+  legal_hold_blocked: boolean;
+  submitted_at: string;
+  sla_due_date: string;
+  resolved_at: string | null;
+  handler_name: string | null;
+  resolution_notes: string | null;
+}
+
+export type RetentionAction = 'ARCHIVE' | 'ANONYMIZE' | 'PURGE';
+export type RetentionSchedule = 'DAILY' | 'WEEKLY' | 'MONTHLY';
+
+export interface RetentionPolicyItem {
+  id: string;
+  policy_code: string;
+  data_category: string;
+  retention_months: number;
+  action: RetentionAction;
+  schedule: RetentionSchedule;
+  legal_basis: string;
+  is_active: boolean;
+  legal_hold: boolean;
+  legal_hold_reason: string | null;
+  last_run_at: string | null;
+  next_run_at: string | null;
+  updated_at: string;
+}
+
+export type BreakGlassStatus = 'PENDING_APPROVAL' | 'ACTIVE' | 'EXPIRED' | 'REVOKED';
+
+export interface BreakGlassSessionItem {
+  id: string;
+  incident_ticket: string;
+  requester_id: string;
+  requester_name: string;
+  requester_email: string;
+  target_scope: string;
+  reason: string;
+  duration_hours: number;
+  status: BreakGlassStatus;
+  approver_name: string | null;
+  approved_at: string | null;
+  expires_at: string | null;
+  revoked_at: string | null;
+  revoke_reason: string | null;
+  audit_tag: string;
+  created_at: string;
+}

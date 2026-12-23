@@ -11,6 +11,10 @@ const AuditLogsPage = lazy(() => import('@/features/audit/AuditLogsPage'));
 const UsersPage = lazy(() => import('@/features/users/UsersPage'));
 const RolesPage = lazy(() => import('@/features/roles/RolesPage'));
 const PermissionsPage = lazy(() => import('@/features/roles/PermissionsPage'));
+const AccessReviewsPage = lazy(() => import('@/features/security/AccessReviewsPage'));
+const DataSubjectRequestsPage = lazy(() => import('@/features/security/DataSubjectRequestsPage'));
+const RetentionPoliciesPage = lazy(() => import('@/features/security/RetentionPoliciesPage'));
+const BreakGlassPage = lazy(() => import('@/features/security/BreakGlassPage'));
 const BranchesPage = lazy(() => import('@/features/organization/BranchesPage'));
 const DepartmentsPage = lazy(() => import('@/features/organization/DepartmentsPage'));
 const DivisionsPage = lazy(() => import('@/features/organization/DivisionsPage'));
@@ -319,6 +323,46 @@ export default function App() {
             <ProtectedRoute requiredPermission="audit.read">
               <LazyRoute>
                 <AuditLogsPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="settings/access-reviews"
+          element={
+            <ProtectedRoute requiredPermission="role.read">
+              <LazyRoute>
+                <AccessReviewsPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="settings/dsar"
+          element={
+            <ProtectedRoute requiredPermission="audit.read">
+              <LazyRoute>
+                <DataSubjectRequestsPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="settings/retention-policies"
+          element={
+            <ProtectedRoute requiredPermission="audit.read">
+              <LazyRoute>
+                <RetentionPoliciesPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="settings/break-glass"
+          element={
+            <ProtectedRoute requiredPermission="audit.read">
+              <LazyRoute>
+                <BreakGlassPage />
               </LazyRoute>
             </ProtectedRoute>
           }

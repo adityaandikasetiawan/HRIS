@@ -54,7 +54,12 @@ describe('Permission-based sidebar navigation', () => {
     expect(settingsChildren.map((c) => c.label)).toEqual([
       'User Management',
       'Role Management',
+      'Permissions',
+      'Access Reviews',
       'Audit Logs',
+      'Data Subject Requests',
+      'Retention Policies',
+      'Break-Glass Access',
     ]);
   });
 });

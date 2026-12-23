@@ -122,7 +122,7 @@ export function PermissionsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Permission Management"
-        description="Assign module.action permissions and data authorization scopes per role."
+        description="Assign module.action permissions and data authorization scopes per role. Sensitive role/permission updates follow maker-checker governance (BL-39-06)."
         actions={
           canAssign && selectedRole ? (
             <Button

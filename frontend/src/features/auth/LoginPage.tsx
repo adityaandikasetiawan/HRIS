@@ -31,7 +31,13 @@ export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [serverError, setServerError] = useState<string | null>(null);
+  const [lockoutNotice, setLockoutNotice] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
+  const [mfaChallenge, setMfaChallenge] = useState<{ email: string; password: string } | null>(
+    null
+  );
+  const [mfaCode, setMfaCode] = useState('');
+  const [mfaSubmitting, setMfaSubmitting] = useState(false);
 
   const fromPath =
     (location.state as { from?: { pathname?: string } } | null)?.from?.pathname ?? '/dashboard';
@@ -52,15 +58,51 @@ export function LoginPage() {
 
   const onSubmit = async (values: LoginFormValues) => {
     setServerError(null);
+    setLockoutNotice(null);
     try {
       await login(values.email, values.password);
       navigate(fromPath === '/login' ? '/dashboard' : fromPath, { replace: true });
     } catch (err) {
       if (err instanceof ApiError) {
+        if (err.code === 'MFA_REQUIRED' || err.status === 428) {
+          setMfaChallenge({ email: values.email, password: values.password });
+          setMfaCode('');
+          return;
+        }
+        if (
+          err.code === 'ACCOUNT_LOCKED' ||
+          err.status === 423 ||
+          err.status === 429 ||
+          /locked|terkunci/i.test(err.message)
+        ) {
+          setLockoutNotice(err.message);
+          return;
+        }
         setServerError(err.message);
       } else {
         setServerError('Unable to sign in. Please verify your connection.');
       }
+    }
+  };
+
+  const onSubmitMfa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mfaChallenge) return;
+    if (!/^\d{6}$/.test(mfaCode.trim())) {
+      setServerError('Enter a valid 6-digit authenticator code.');
+      return;
+    }
+    setServerError(null);
+    setMfaSubmitting(true);
+    try {
+      await login(mfaChallenge.email, mfaChallenge.password);
+      navigate(fromPath === '/login' ? '/dashboard' : fromPath, { replace: true });
+    } catch (err) {
+      setServerError(
+        err instanceof ApiError ? err.message : 'MFA verification failed. Please try again.'
+      );
+    } finally {
+      setMfaSubmitting(false);
     }
   };
 
@@ -183,57 +225,121 @@ export function LoginPage() {
           </div>
 
           <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-card sm:p-7">
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
-              {serverError ? (
-                <div
-                  role="alert"
-                  className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
-                >
-                  {serverError}
+            {mfaChallenge ? (
+              <form onSubmit={onSubmitMfa} className="space-y-4" noValidate>
+                <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 px-3.5 py-2.5 text-xs text-indigo-900">
+                  <p className="font-semibold">Two-Factor Authentication Required</p>
+                  <p className="mt-0.5 text-indigo-700">
+                    Enter the 6-digit verification code from your authenticator app for{' '}
+                    <span className="font-mono font-semibold">{mfaChallenge.email}</span>.
+                  </p>
                 </div>
-              ) : null}
 
-              <FormField label="Email Address" htmlFor="email" error={errors.email?.message} required>
-                <Input
-                  id="email"
-                  type="email"
-                  autoComplete="email"
-                  placeholder="name@company.local"
-                  className="h-10"
-                  {...register('email')}
-                />
-              </FormField>
-
-              <FormField
-                label="Password"
-                htmlFor="password"
-                error={errors.password?.message}
-                required
-              >
-                <div className="relative">
-                  <Input
-                    id="password"
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete="current-password"
-                    placeholder="Enter your password"
-                    className="h-10 pr-10"
-                    {...register('password')}
-                  />
-                  <button
-                    type="button"
-                    aria-label={showPassword ? 'Hide characters' : 'Show characters'}
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                {serverError ? (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
                   >
-                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-              </FormField>
+                    {serverError}
+                  </div>
+                ) : null}
 
-              <Button type="submit" size="lg" className="mt-2 w-full" disabled={isSubmitting}>
-                {isSubmitting ? 'Signing in...' : 'Sign In'}
-              </Button>
-            </form>
+                <FormField label="6-Digit Verification Code" htmlFor="mfa-code" required>
+                  <Input
+                    id="mfa-code"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    placeholder="000000"
+                    value={mfaCode}
+                    onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    className="h-10 font-mono tracking-[0.35em]"
+                  />
+                </FormField>
+
+                <div className="flex gap-2 pt-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="flex-1"
+                    onClick={() => {
+                      setMfaChallenge(null);
+                      setServerError(null);
+                    }}
+                  >
+                    Back
+                  </Button>
+                  <Button type="submit" className="flex-1" disabled={mfaSubmitting}>
+                    {mfaSubmitting ? 'Verifying...' : 'Verify & Sign In'}
+                  </Button>
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+                {lockoutNotice ? (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900"
+                  >
+                    <p className="font-semibold">Account Temporarily Locked</p>
+                    <p className="mt-0.5">{lockoutNotice}</p>
+                    <p className="mt-1 text-[11px] text-amber-700">
+                      Wait for the cooldown period or contact your Company Administrator to unlock.
+                    </p>
+                  </div>
+                ) : null}
+
+                {serverError ? (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
+                  >
+                    {serverError}
+                  </div>
+                ) : null}
+
+                <FormField label="Email Address" htmlFor="email" error={errors.email?.message} required>
+                  <Input
+                    id="email"
+                    type="email"
+                    autoComplete="email"
+                    placeholder="name@company.local"
+                    className="h-10"
+                    {...register('email')}
+                  />
+                </FormField>
+
+                <FormField
+                  label="Password"
+                  htmlFor="password"
+                  error={errors.password?.message}
+                  required
+                >
+                  <div className="relative">
+                    <Input
+                      id="password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      placeholder="Enter your password"
+                      className="h-10 pr-10"
+                      {...register('password')}
+                    />
+                    <button
+                      type="button"
+                      aria-label={showPassword ? 'Hide characters' : 'Show characters'}
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </FormField>
+
+                <Button type="submit" size="lg" className="mt-2 w-full" disabled={isSubmitting}>
+                  {isSubmitting ? 'Signing in...' : 'Sign In'}
+                </Button>
+              </form>
+            )}
           </div>
 
           {env.useMockApi || import.meta.env.DEV ? (

@@ -1,5 +1,7 @@
 import { ApiError } from './api-client';
 import type {
+  AccessReviewItem,
+  AccessReviewStatus,
   ApiResponse,
   AssetCategory,
   AssetCondition,
@@ -13,14 +15,18 @@ import type {
   AuthSessionResponse,
   AuthenticatedUser,
   BranchItem,
+  BreakGlassSessionItem,
   CareerMovementItem,
   CareerMovementStatus,
   CareerMovementType,
   CareerOverview,
   DashboardOverview,
   DataScope,
+  DataSubjectRequestItem,
   DepartmentItem,
   DivisionItem,
+  DsarRequestType,
+  DsarStatus,
   EmployeeAddressDto,
   EmployeeContactDto,
   EmployeeDetail,
@@ -38,6 +44,8 @@ import type {
   LeaveStatus,
   LeaveType,
   MaritalStatus,
+  MfaEnrollmentResponse,
+  MfaStatus,
   OvertimeItem,
   OvertimeOverview,
   OvertimeRateType,
@@ -57,6 +65,9 @@ import type {
   ReimbursementItem,
   ReimbursementOverview,
   ReimbursementStatus,
+  RetentionAction,
+  RetentionPolicyItem,
+  RetentionSchedule,
   RoleDetail,
   RolePermissionItem,
   RoleSummary,
@@ -6599,8 +6610,564 @@ export async function handleMockRequest<T>(
     return { success: true, data: hydrateApplicant(rec) as T };
   }
 
+  // =========================================================================
+  // HR-39 Security & Administration Fallback Handlers
+  // TODO: hapus fallback setelah HRS-197 selesai
+  // =========================================================================
+  if (pathname === '/security/mfa/status' && m === 'GET') {
+    const authed = requireAuth();
+    const status = getOrCreateMfaState(authed);
+    return { success: true, data: status as T };
+  }
+
+  if (pathname === '/security/mfa/enroll' && m === 'POST') {
+    const authed = requireAuth();
+    const enrollment: MfaEnrollmentResponse = {
+      secret: 'JBSWY3DPEHPK3PXP',
+      otpauth_uri: `otpauth://totp/HRIS:${encodeURIComponent(authed.email)}?secret=JBSWY3DPEHPK3PXP&issuer=EnterpriseHRIS`,
+      recovery_codes: ['HRIS-8492-K1', 'HRIS-3104-M7', 'HRIS-9921-Q4', 'HRIS-5570-B2', 'HRIS-1183-Z9', 'HRIS-6429-R5'],
+    };
+    mfaPendingSecrets.set(authed.id, enrollment);
+    return { success: true, data: enrollment as T };
+  }
+
+  if (pathname === '/security/mfa/verify' && m === 'POST') {
+    const authed = requireAuth();
+    const p = body as { code?: string };
+    const code = (p.code ?? '').trim();
+    if (!/^\d{6}$/.test(code)) {
+      throw new ApiError(400, 'INVALID_OTP', 'Enter a valid 6-digit authenticator code.');
+    }
+    const pending = mfaPendingSecrets.get(authed.id);
+    const nextState: MfaStatus = {
+      enabled: true,
+      required_by_policy: isPrivilegedMfaRole(authed),
+      method: 'TOTP',
+      enrolled_at: nowIso(),
+      recovery_codes_remaining: pending?.recovery_codes.length ?? 6,
+    };
+    mfaStatusStore.set(authed.id, nextState);
+    mfaPendingSecrets.delete(authed.id);
+    pushAudit(authed, 'ENABLE_MFA', 'security', 'mfa', authed.id, { enabled: false }, nextState);
+    return { success: true, data: nextState as T };
+  }
+
+  if (pathname === '/security/mfa/disable' && m === 'POST') {
+    const authed = requireAuth();
+    const p = body as { reason?: string };
+    const prev = getOrCreateMfaState(authed);
+    const nextState: MfaStatus = {
+      enabled: false,
+      required_by_policy: isPrivilegedMfaRole(authed),
+      method: null,
+      enrolled_at: null,
+      recovery_codes_remaining: 0,
+    };
+    mfaStatusStore.set(authed.id, nextState);
+    pushAudit(authed, 'DISABLE_MFA', 'security', 'mfa', authed.id, prev, {
+      ...nextState,
+      reason: p.reason?.trim() || null,
+    });
+    return { success: true, data: nextState as T };
+  }
+
+  if (pathname === '/security/access-reviews' && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'role.read');
+    const q = (sp.get('search') ?? '').trim().toLowerCase();
+    const statusFilter = (sp.get('status') ?? '').trim();
+    let rows = [...accessReviewsStore];
+    if (q) {
+      rows = rows.filter(
+        (r) =>
+          r.user_name.toLowerCase().includes(q) ||
+          r.user_email.toLowerCase().includes(q) ||
+          r.cycle_name.toLowerCase().includes(q) ||
+          r.role_codes.some((c) => c.toLowerCase().includes(q))
+      );
+    }
+    if (statusFilter) {
+      rows = rows.filter((r) => r.status === statusFilter);
+    }
+    return { success: true, data: rows as T };
+  }
+
+  if (pathname === '/security/access-reviews/cycles' && m === 'POST') {
+    const authed = requireAuth();
+    requirePermission(authed, 'role.update');
+    const p = body as { cycle_name?: string; due_date?: string };
+    if (!p.cycle_name?.trim() || !p.due_date?.trim()) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Cycle name and due date are required');
+    }
+    const created: AccessReviewItem = {
+      id: makeUuid('98100000'),
+      cycle_name: p.cycle_name.trim(),
+      user_id: USER_IDS.DEPT_MGR,
+      user_name: 'Budi Santoso',
+      user_email: 'dept.manager@company.local',
+      role_codes: ['DEPARTMENT_MANAGER'],
+      department_name: 'Engineering',
+      last_login_at: nowIso(),
+      status: 'PENDING',
+      reviewer_name: null,
+      reviewed_at: null,
+      decision_notes: null,
+      due_date: p.due_date.trim(),
+    };
+    accessReviewsStore.unshift(created);
+    pushAudit(authed, 'CREATE_ACCESS_REVIEW_CYCLE', 'security', 'access_review', created.id, null, created);
+    return { success: true, data: created as T };
+  }
+
+  const accessReviewDecisionMatch = pathname.match(/^\/security\/access-reviews\/([^/]+)\/decision$/);
+  if (accessReviewDecisionMatch && m === 'PATCH') {
+    const authed = requireAuth();
+    requirePermission(authed, 'role.update');
+    const rec = accessReviewsStore.find((r) => r.id === accessReviewDecisionMatch[1]);
+    if (!rec) throw new ApiError(404, 'NOT_FOUND', 'Access review item not found');
+    const p = body as { status?: AccessReviewStatus; decision_notes?: string };
+    if (p.status !== 'CERTIFIED' && p.status !== 'REVOKED') {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Decision status must be CERTIFIED or REVOKED');
+    }
+    const prev = { ...rec };
+    rec.status = p.status;
+    rec.reviewer_name = authed.full_name;
+    rec.reviewed_at = nowIso();
+    rec.decision_notes = p.decision_notes?.trim() || null;
+    pushAudit(authed, `ACCESS_REVIEW_${p.status}`, 'security', 'access_review', rec.id, prev, rec);
+    return { success: true, data: rec as T };
+  }
+
+  if (pathname === '/security/dsar' && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'audit.read');
+    const q = (sp.get('search') ?? '').trim().toLowerCase();
+    const statusFilter = (sp.get('status') ?? '').trim();
+    const typeFilter = (sp.get('request_type') ?? '').trim();
+    let rows = [...dsarStore];
+    if (q) {
+      rows = rows.filter(
+        (r) =>
+          r.request_code.toLowerCase().includes(q) ||
+          r.subject_name.toLowerCase().includes(q) ||
+          r.subject_email.toLowerCase().includes(q)
+      );
+    }
+    if (statusFilter) rows = rows.filter((r) => r.status === statusFilter);
+    if (typeFilter) rows = rows.filter((r) => r.request_type === typeFilter);
+    return { success: true, data: rows as T };
+  }
+
+  if (pathname === '/security/dsar' && m === 'POST') {
+    const authed = requireAuth();
+    requirePermission(authed, 'user.update');
+    const p = body as {
+      subject_name?: string;
+      subject_email?: string;
+      employee_number?: string;
+      request_type?: DsarRequestType;
+      reason?: string;
+    };
+    if (!p.subject_name?.trim() || !p.subject_email?.trim() || !p.request_type || !p.reason?.trim()) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Subject details, request type, and reason are required');
+    }
+    const due = new Date();
+    due.setDate(due.getDate() + 14);
+    const created: DataSubjectRequestItem = {
+      id: makeUuid('98200000'),
+      request_code: `DSAR-2026-${String(dsarStore.length + 1).padStart(3, '0')}`,
+      subject_name: p.subject_name.trim(),
+      subject_email: p.subject_email.trim().toLowerCase(),
+      employee_number: p.employee_number?.trim() || null,
+      request_type: p.request_type,
+      status: 'SUBMITTED',
+      reason: p.reason.trim(),
+      legal_hold_blocked: false,
+      submitted_at: nowIso(),
+      sla_due_date: due.toISOString().slice(0, 10),
+      resolved_at: null,
+      handler_name: null,
+      resolution_notes: null,
+    };
+    dsarStore.unshift(created);
+    pushAudit(authed, 'CREATE_DSAR', 'security', 'dsar', created.id, null, created);
+    return { success: true, data: created as T };
+  }
+
+  const dsarStatusMatch = pathname.match(/^\/security\/dsar\/([^/]+)\/status$/);
+  if (dsarStatusMatch && m === 'PATCH') {
+    const authed = requireAuth();
+    requirePermission(authed, 'user.update');
+    const rec = dsarStore.find((r) => r.id === dsarStatusMatch[1]);
+    if (!rec) throw new ApiError(404, 'NOT_FOUND', 'DSAR request not found');
+    const p = body as { status?: DsarStatus; resolution_notes?: string };
+    if (!p.status) throw new ApiError(400, 'VALIDATION_ERROR', 'Target status is required');
+    if (p.status === 'COMPLETED' && rec.request_type === 'ERASURE' && rec.legal_hold_blocked) {
+      throw new ApiError(
+        409,
+        'LEGAL_HOLD_ACTIVE',
+        'Erasure cannot be completed while a Legal Hold is active on this data category (BL-39-08).'
+      );
+    }
+    const prev = { ...rec };
+    rec.status = p.status;
+    rec.handler_name = authed.full_name;
+    rec.resolution_notes = p.resolution_notes?.trim() || rec.resolution_notes;
+    if (p.status === 'COMPLETED' || p.status === 'REJECTED') {
+      rec.resolved_at = nowIso();
+    }
+    pushAudit(authed, `DSAR_${p.status}`, 'security', 'dsar', rec.id, prev, rec);
+    return { success: true, data: rec as T };
+  }
+
+  if (pathname === '/security/retention-policies' && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'audit.read');
+    const q = (sp.get('search') ?? '').trim().toLowerCase();
+    let rows = [...retentionPoliciesStore];
+    if (q) {
+      rows = rows.filter(
+        (r) =>
+          r.policy_code.toLowerCase().includes(q) ||
+          r.data_category.toLowerCase().includes(q) ||
+          r.legal_basis.toLowerCase().includes(q)
+      );
+    }
+    return { success: true, data: rows as T };
+  }
+
+  if (pathname === '/security/retention-policies' && m === 'POST') {
+    const authed = requireAuth();
+    requirePermission(authed, 'role.update');
+    const p = body as {
+      policy_code?: string;
+      data_category?: string;
+      retention_months?: number;
+      action?: RetentionAction;
+      schedule?: RetentionSchedule;
+      legal_basis?: string;
+    };
+    if (!p.policy_code?.trim() || !p.data_category?.trim() || !p.retention_months || !p.action || !p.legal_basis?.trim()) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'All retention policy fields are required');
+    }
+    const created: RetentionPolicyItem = {
+      id: makeUuid('98300000'),
+      policy_code: p.policy_code.trim().toUpperCase(),
+      data_category: p.data_category.trim(),
+      retention_months: Number(p.retention_months),
+      action: p.action,
+      schedule: p.schedule ?? 'MONTHLY',
+      legal_basis: p.legal_basis.trim(),
+      is_active: true,
+      legal_hold: false,
+      legal_hold_reason: null,
+      last_run_at: null,
+      next_run_at: new Date(Date.now() + 7 * 86400_000).toISOString(),
+      updated_at: nowIso(),
+    };
+    retentionPoliciesStore.unshift(created);
+    pushAudit(authed, 'CREATE_RETENTION_POLICY', 'security', 'retention_policy', created.id, null, created);
+    return { success: true, data: created as T };
+  }
+
+  const retentionPutMatch = pathname.match(/^\/security\/retention-policies\/([^/]+)$/);
+  if (retentionPutMatch && m === 'PUT') {
+    const authed = requireAuth();
+    requirePermission(authed, 'role.update');
+    const rec = retentionPoliciesStore.find((r) => r.id === retentionPutMatch[1]);
+    if (!rec) throw new ApiError(404, 'NOT_FOUND', 'Retention policy not found');
+    const p = body as Partial<RetentionPolicyItem>;
+    const prev = { ...rec };
+    if (p.data_category !== undefined) rec.data_category = p.data_category.trim();
+    if (p.retention_months !== undefined) rec.retention_months = Number(p.retention_months);
+    if (p.action !== undefined) rec.action = p.action;
+    if (p.schedule !== undefined) rec.schedule = p.schedule;
+    if (p.legal_basis !== undefined) rec.legal_basis = p.legal_basis.trim();
+    if (p.is_active !== undefined) rec.is_active = Boolean(p.is_active);
+    if (p.legal_hold !== undefined) {
+      rec.legal_hold = Boolean(p.legal_hold);
+      rec.legal_hold_reason = rec.legal_hold ? (p.legal_hold_reason?.trim() || 'Active legal hold') : null;
+    }
+    rec.updated_at = nowIso();
+    pushAudit(authed, 'UPDATE_RETENTION_POLICY', 'security', 'retention_policy', rec.id, prev, rec);
+    return { success: true, data: rec as T };
+  }
+
+  if (pathname === '/security/break-glass' && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'audit.read');
+    const statusFilter = (sp.get('status') ?? '').trim();
+    let rows = [...breakGlassStore];
+    if (statusFilter) rows = rows.filter((r) => r.status === statusFilter);
+    return { success: true, data: rows as T };
+  }
+
+  if (pathname === '/security/break-glass' && m === 'POST') {
+    const authed = requireAuth();
+    requirePermission(authed, 'user.update');
+    const p = body as {
+      incident_ticket?: string;
+      target_scope?: string;
+      reason?: string;
+      duration_hours?: number;
+    };
+    if (!p.incident_ticket?.trim() || !p.target_scope?.trim() || !p.reason?.trim()) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Incident ticket, target scope, and reason are required');
+    }
+    const hours = Math.min(Math.max(Number(p.duration_hours ?? 2), 1), 8);
+    const created: BreakGlassSessionItem = {
+      id: makeUuid('98400000'),
+      incident_ticket: p.incident_ticket.trim().toUpperCase(),
+      requester_id: authed.id,
+      requester_name: authed.full_name,
+      requester_email: authed.email,
+      target_scope: p.target_scope.trim(),
+      reason: p.reason.trim(),
+      duration_hours: hours,
+      status: 'PENDING_APPROVAL',
+      approver_name: null,
+      approved_at: null,
+      expires_at: null,
+      revoked_at: null,
+      revoke_reason: null,
+      audit_tag: `BG-${p.incident_ticket.trim().toUpperCase()}`,
+      created_at: nowIso(),
+    };
+    breakGlassStore.unshift(created);
+    pushAudit(authed, 'REQUEST_BREAK_GLASS', 'security', 'break_glass', created.id, null, created);
+    return { success: true, data: created as T };
+  }
+
+  const breakGlassApproveMatch = pathname.match(/^\/security\/break-glass\/([^/]+)\/approve$/);
+  if (breakGlassApproveMatch && m === 'PATCH') {
+    const authed = requireAuth();
+    requirePermission(authed, 'role.update');
+    const rec = breakGlassStore.find((r) => r.id === breakGlassApproveMatch[1]);
+    if (!rec) throw new ApiError(404, 'NOT_FOUND', 'Break-glass session not found');
+    if (rec.status !== 'PENDING_APPROVAL') {
+      throw new ApiError(409, 'INVALID_STATE', 'Only pending break-glass requests can be approved');
+    }
+    if (rec.requester_id === authed.id) {
+      throw new ApiError(
+        403,
+        'MAKER_CHECKER_VIOLATION',
+        'Requester cannot approve their own break-glass request (BL-39-06 / BL-39-07).'
+      );
+    }
+    const prev = { ...rec };
+    const now = Date.now();
+    rec.status = 'ACTIVE';
+    rec.approver_name = authed.full_name;
+    rec.approved_at = new Date(now).toISOString();
+    rec.expires_at = new Date(now + rec.duration_hours * 3600_000).toISOString();
+    pushAudit(authed, 'APPROVE_BREAK_GLASS', 'security', 'break_glass', rec.id, prev, rec);
+    return { success: true, data: rec as T };
+  }
+
+  const breakGlassRevokeMatch = pathname.match(/^\/security\/break-glass\/([^/]+)\/revoke$/);
+  if (breakGlassRevokeMatch && m === 'PATCH') {
+    const authed = requireAuth();
+    requirePermission(authed, 'role.update');
+    const rec = breakGlassStore.find((r) => r.id === breakGlassRevokeMatch[1]);
+    if (!rec) throw new ApiError(404, 'NOT_FOUND', 'Break-glass session not found');
+    const p = body as { revoke_reason?: string };
+    const prev = { ...rec };
+    rec.status = 'REVOKED';
+    rec.revoked_at = nowIso();
+    rec.revoke_reason = p.revoke_reason?.trim() || 'Revoked by tenant security admin';
+    pushAudit(authed, 'REVOKE_BREAK_GLASS', 'security', 'break_glass', rec.id, prev, rec);
+    return { success: true, data: rec as T };
+  }
+
   throw new ApiError(404, 'NOT_FOUND', `Mock route not implemented: ${m} ${pathname}`);
 }
+
+// In-memory stores for HR-39 Security & Administration fallback
+// TODO: hapus fallback setelah HRS-197 selesai
+const PRIVILEGED_MFA_ROLES = new Set([
+  'SUPER_ADMIN',
+  'HR_MANAGER',
+  'HR_ADMIN',
+  'PAYROLL',
+  'FINANCE',
+  'IT_SECURITY',
+]);
+
+function isPrivilegedMfaRole(user: AuthenticatedUser): boolean {
+  return user.roles.some((r) => PRIVILEGED_MFA_ROLES.has(r.code.toUpperCase()));
+}
+
+const mfaStatusStore = new Map<string, MfaStatus>();
+const mfaPendingSecrets = new Map<string, MfaEnrollmentResponse>();
+
+function getOrCreateMfaState(user: AuthenticatedUser): MfaStatus {
+  const existing = mfaStatusStore.get(user.id);
+  if (existing) return existing;
+  const initial: MfaStatus = {
+    enabled: false,
+    required_by_policy: isPrivilegedMfaRole(user),
+    method: null,
+    enrolled_at: null,
+    recovery_codes_remaining: 0,
+  };
+  mfaStatusStore.set(user.id, initial);
+  return initial;
+}
+
+const accessReviewsStore: AccessReviewItem[] = [
+  {
+    id: '98100000-0000-4000-8000-000000000001',
+    cycle_name: 'Q4 2026 Privileged Access Review',
+    user_id: USER_IDS.HR_MGR,
+    user_name: 'Nadia Kusuma',
+    user_email: 'hr.manager@company.local',
+    role_codes: ['HR_MANAGER'],
+    department_name: 'Human Resources',
+    last_login_at: '2026-12-22T08:15:00Z',
+    status: 'PENDING',
+    reviewer_name: null,
+    reviewed_at: null,
+    decision_notes: null,
+    due_date: '2026-12-31',
+  },
+  {
+    id: '98100000-0000-4000-8000-000000000002',
+    cycle_name: 'Q4 2026 Privileged Access Review',
+    user_id: USER_IDS.DEPT_MGR,
+    user_name: 'Budi Santoso',
+    user_email: 'dept.manager@company.local',
+    role_codes: ['DEPARTMENT_MANAGER'],
+    department_name: 'Engineering',
+    last_login_at: '2026-12-21T14:40:00Z',
+    status: 'CERTIFIED',
+    reviewer_name: 'System Super Admin',
+    reviewed_at: '2026-12-20T09:00:00Z',
+    decision_notes: 'Role matches active Engineering Manager scope',
+    due_date: '2026-12-31',
+  },
+];
+
+const dsarStore: DataSubjectRequestItem[] = [
+  {
+    id: '98200000-0000-4000-8000-000000000001',
+    request_code: 'DSAR-2026-001',
+    subject_name: 'Rina Wijaya',
+    subject_email: 'employee@company.local',
+    employee_number: 'EMP-2024-002',
+    request_type: 'ACCESS',
+    status: 'IN_REVIEW',
+    reason: 'Requesting copy of personal HR and payroll data under UU PDP.',
+    legal_hold_blocked: false,
+    submitted_at: '2026-12-18T09:30:00Z',
+    sla_due_date: '2027-01-01',
+    resolved_at: null,
+    handler_name: 'Nadia Kusuma',
+    resolution_notes: 'Collecting payroll and attendance archives.',
+  },
+  {
+    id: '98200000-0000-4000-8000-000000000002',
+    request_code: 'DSAR-2026-002',
+    subject_name: 'Hendra Gunawan',
+    subject_email: 'hendra.gunawan@company.local',
+    employee_number: 'EMP-2023-009',
+    request_type: 'ERASURE',
+    status: 'SUBMITTED',
+    reason: 'Former employee requesting personal record erasure post-resignation.',
+    legal_hold_blocked: true,
+    submitted_at: '2026-12-20T11:00:00Z',
+    sla_due_date: '2027-01-03',
+    resolved_at: null,
+    handler_name: null,
+    resolution_notes: null,
+  },
+];
+
+const retentionPoliciesStore: RetentionPolicyItem[] = [
+  {
+    id: '98300000-0000-4000-8000-000000000001',
+    policy_code: 'RET-PAYROLL-TAX',
+    data_category: 'Payroll & PPh 21 Tax Records',
+    retention_months: 120,
+    action: 'ARCHIVE',
+    schedule: 'MONTHLY',
+    legal_basis: 'UU KUP (10-year tax retention obligation)',
+    is_active: true,
+    legal_hold: false,
+    legal_hold_reason: null,
+    last_run_at: '2026-12-01T02:00:00Z',
+    next_run_at: '2027-01-01T02:00:00Z',
+    updated_at: '2026-12-01T02:00:00Z',
+  },
+  {
+    id: '98300000-0000-4000-8000-000000000002',
+    policy_code: 'RET-RECRUIT-CAND',
+    data_category: 'Unselected Recruitment Candidates',
+    retention_months: 12,
+    action: 'ANONYMIZE',
+    schedule: 'WEEKLY',
+    legal_basis: 'UU PDP No. 27/2022 — Data Minimization',
+    is_active: true,
+    legal_hold: false,
+    legal_hold_reason: null,
+    last_run_at: '2026-12-15T02:00:00Z',
+    next_run_at: '2026-12-22T02:00:00Z',
+    updated_at: '2026-12-15T02:00:00Z',
+  },
+  {
+    id: '98300000-0000-4000-8000-000000000003',
+    policy_code: 'RET-EMP-OFFBOARD',
+    data_category: 'Offboarded Employee Personal Files',
+    retention_months: 60,
+    action: 'PURGE',
+    schedule: 'MONTHLY',
+    legal_basis: 'Company HR Governance Policy',
+    is_active: true,
+    legal_hold: true,
+    legal_hold_reason: 'Pending industrial relations audit Q4 2026',
+    last_run_at: '2026-12-01T02:00:00Z',
+    next_run_at: '2027-01-01T02:00:00Z',
+    updated_at: '2026-12-10T10:00:00Z',
+  },
+];
+
+const breakGlassStore: BreakGlassSessionItem[] = [
+  {
+    id: '98400000-0000-4000-8000-000000000001',
+    incident_ticket: 'INC-2026-4412',
+    requester_id: USER_IDS.HR_MGR,
+    requester_name: 'Nadia Kusuma',
+    requester_email: 'hr.manager@company.local',
+    target_scope: 'Payroll & Tax Lock Override',
+    reason: 'Urgent year-end PPh 21 reconciliation while primary Payroll Admin is unreachable.',
+    duration_hours: 2,
+    status: 'PENDING_APPROVAL',
+    approver_name: null,
+    approved_at: null,
+    expires_at: null,
+    revoked_at: null,
+    revoke_reason: null,
+    audit_tag: 'BG-INC-2026-4412',
+    created_at: '2026-12-22T07:45:00Z',
+  },
+  {
+    id: '98400000-0000-4000-8000-000000000002',
+    incident_ticket: 'INC-2026-4108',
+    requester_id: USER_IDS.DEPT_MGR,
+    requester_name: 'Budi Santoso',
+    requester_email: 'dept.manager@company.local',
+    target_scope: 'Platform Audit Export & Session Recovery',
+    reason: 'Investigate production SSO callback timeout incident.',
+    duration_hours: 1,
+    status: 'EXPIRED',
+    approver_name: 'System Super Admin',
+    approved_at: '2026-12-18T13:00:00Z',
+    expires_at: '2026-12-18T14:00:00Z',
+    revoked_at: null,
+    revoke_reason: null,
+    audit_tag: 'BG-INC-2026-4108',
+    created_at: '2026-12-18T12:50:00Z',
+  },
+];
 
 export async function handleMockDownload(rawPath: string, fallbackFilename: string): Promise<void> {
   const [pathname = '', qs = ''] = rawPath.split('?');

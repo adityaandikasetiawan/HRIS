@@ -11,14 +11,21 @@ import {
   Mail,
   Monitor,
   Shield,
+  ShieldAlert,
   ShieldCheck,
+  Smartphone,
   Trash2,
   User,
 } from 'lucide-react';
 import { useAuth } from '@/app/auth-context';
 import { apiRequest, ApiError } from '@/lib/api-client';
 import { cn, formatDateDMY, formatDateTimeDMY } from '@/lib/utils';
-import type { EmployeeDetail, SessionInfo } from '@/types/api';
+import type {
+  EmployeeDetail,
+  MfaEnrollmentResponse,
+  MfaStatus,
+  SessionInfo,
+} from '@/types/api';
 import {
   ConfirmationDialog,
   EmptyState,
@@ -61,6 +68,9 @@ export function AccountSecurityPage() {
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<ProfileTab>('profile');
   const [revokeTarget, setRevokeTarget] = useState<SessionInfo | null>(null);
+  const [mfaEnrollment, setMfaEnrollment] = useState<MfaEnrollmentResponse | null>(null);
+  const [mfaOtp, setMfaOtp] = useState('');
+  const [disableMfaOpen, setDisableMfaOpen] = useState(false);
 
   const employeeQuery = useQuery({
     queryKey: ['employees', user?.employee_id, 'my-profile'],
@@ -91,6 +101,55 @@ export function AccountSecurityPage() {
   const sessionsQuery = useQuery({
     queryKey: ['auth', 'sessions'],
     queryFn: async () => (await apiRequest<SessionInfo[]>('/auth/sessions')).data,
+  });
+
+  const mfaQuery = useQuery({
+    queryKey: ['security', 'mfa', 'status'],
+    queryFn: async () => (await apiRequest<MfaStatus>('/security/mfa/status')).data,
+  });
+
+  const enrollMfaMutation = useMutation({
+    mutationFn: async () =>
+      (await apiRequest<MfaEnrollmentResponse>('/security/mfa/enroll', { method: 'POST' })).data,
+    onSuccess: (data) => {
+      setMfaEnrollment(data);
+      setMfaOtp('');
+    },
+    onError: (err) => {
+      notifyError('MFA setup failed', err instanceof ApiError ? err.message : undefined);
+    },
+  });
+
+  const verifyMfaMutation = useMutation({
+    mutationFn: async (code: string) =>
+      (await apiRequest<MfaStatus>('/security/mfa/verify', { method: 'POST', body: { code } })).data,
+    onSuccess: () => {
+      notifySuccess('MFA enabled', 'Multi-factor authentication is now active on your account.');
+      setMfaEnrollment(null);
+      setMfaOtp('');
+      void queryClient.invalidateQueries({ queryKey: ['security', 'mfa', 'status'] });
+    },
+    onError: (err) => {
+      notifyError('Invalid OTP code', err instanceof ApiError ? err.message : undefined);
+    },
+  });
+
+  const disableMfaMutation = useMutation({
+    mutationFn: async () =>
+      (
+        await apiRequest<MfaStatus>('/security/mfa/disable', {
+          method: 'POST',
+          body: { reason: 'Disabled by user from Account Security' },
+        })
+      ).data,
+    onSuccess: () => {
+      notifySuccess('MFA disabled');
+      setDisableMfaOpen(false);
+      void queryClient.invalidateQueries({ queryKey: ['security', 'mfa', 'status'] });
+    },
+    onError: (err) => {
+      notifyError('Failed to disable MFA', err instanceof ApiError ? err.message : undefined);
+    },
   });
 
   const revokeMutation = useMutation({
@@ -478,6 +537,143 @@ export function AccountSecurityPage() {
             )}
           </CardContent>
         </Card>
+
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600 ring-1 ring-blue-100">
+                  <Smartphone className="h-5 w-5" />
+                </div>
+                <div>
+                  <CardTitle>Multi-Factor Authentication (MFA)</CardTitle>
+                  <CardDescription>
+                    Protect your account with a 6-digit TOTP authenticator app and recovery codes.
+                  </CardDescription>
+                </div>
+              </div>
+              {mfaQuery.data ? (
+                <div className="flex items-center gap-2">
+                  {mfaQuery.data.required_by_policy ? (
+                    <Badge variant="warning">Required by Policy (BL-39-02)</Badge>
+                  ) : null}
+                  <StatusBadge status={mfaQuery.data.enabled ? 'ACTIVE' : 'INACTIVE'} />
+                </div>
+              ) : null}
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {mfaQuery.isLoading ? (
+              <LoadingState label="Loading MFA status..." />
+            ) : mfaQuery.isError ? (
+              <ErrorState onRetry={() => void mfaQuery.refetch()} />
+            ) : mfaEnrollment ? (
+              <div className="space-y-4 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4">
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold text-slate-900">
+                      1. Add Secret Key to Authenticator App
+                    </p>
+                    <p className="text-xs text-slate-600">
+                      Enter this manual setup key into Google Authenticator, Microsoft
+                      Authenticator, or Authy:
+                    </p>
+                    <code className="block rounded-lg border border-indigo-200 bg-white px-3 py-2 font-mono text-xs font-semibold tracking-wider text-indigo-900">
+                      {mfaEnrollment.secret}
+                    </code>
+                  </div>
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold text-slate-900">
+                      2. Save Emergency Recovery Codes
+                    </p>
+                    <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-slate-200 bg-white p-2.5 font-mono text-[11px] text-slate-700">
+                      {mfaEnrollment.recovery_codes.map((code) => (
+                        <span key={code}>{code}</span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-end gap-3 border-t border-indigo-200/70 pt-3">
+                  <div className="w-52">
+                    <FormField label="Verification Code (6 digits)" htmlFor="enroll-mfa-otp" required>
+                      <Input
+                        id="enroll-mfa-otp"
+                        inputMode="numeric"
+                        maxLength={6}
+                        placeholder="123456"
+                        value={mfaOtp}
+                        onChange={(e) => setMfaOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        className="font-mono tracking-widest"
+                      />
+                    </FormField>
+                  </div>
+                  <Button
+                    type="button"
+                    disabled={verifyMfaMutation.isPending || mfaOtp.length !== 6}
+                    onClick={() => verifyMfaMutation.mutate(mfaOtp)}
+                  >
+                    {verifyMfaMutation.isPending ? 'Verifying...' : 'Verify & Activate MFA'}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setMfaEnrollment(null);
+                      setMfaOtp('');
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            ) : mfaQuery.data?.enabled ? (
+              <div className="flex flex-col gap-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-1 text-xs">
+                  <p className="font-semibold text-emerald-950">
+                    Authenticator App ({mfaQuery.data.method ?? 'TOTP'}) is active
+                  </p>
+                  <p className="text-emerald-800">
+                    Enrolled{' '}
+                    {mfaQuery.data.enrolled_at
+                      ? formatDateTimeDMY(mfaQuery.data.enrolled_at)
+                      : 'recently'}{' '}
+                    · {mfaQuery.data.recovery_codes_remaining} recovery codes remaining.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="border-rose-200 text-rose-700 hover:bg-rose-50"
+                  onClick={() => setDisableMfaOpen(true)}
+                >
+                  Disable MFA
+                </Button>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-2.5 text-xs text-slate-600">
+                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                  <div>
+                    <p className="font-semibold text-slate-900">MFA is currently not enabled</p>
+                    <p className="mt-0.5">
+                      Privileged roles (Super Admin, HR, Payroll, Finance, IT Security) are
+                      required to enable MFA under security policy BL-39-02.
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  disabled={enrollMfaMutation.isPending}
+                  onClick={() => enrollMfaMutation.mutate()}
+                >
+                  {enrollMfaMutation.isPending ? 'Generating...' : 'Enable MFA'}
+                </Button>
+              </div>
+            )}
+          </CardContent>
+        </Card>
         </div>
       )}
 
@@ -490,6 +686,17 @@ export function AccountSecurityPage() {
         variant="destructive"
         isPending={revokeMutation.isPending}
         onConfirm={() => revokeTarget && revokeMutation.mutate(revokeTarget.id)}
+      />
+
+      <ConfirmationDialog
+        open={disableMfaOpen}
+        onOpenChange={setDisableMfaOpen}
+        title="Disable Multi-Factor Authentication"
+        description="Disabling MFA lowers account protection and is recorded in the immutable audit log."
+        confirmLabel="Disable MFA"
+        variant="destructive"
+        isPending={disableMfaMutation.isPending}
+        onConfirm={() => disableMfaMutation.mutate()}
       />
     </div>
   );
