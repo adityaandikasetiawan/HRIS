@@ -46,6 +46,24 @@ const ExpiringContractsDashboardPage = lazy(
 const DecisionLettersPage = lazy(
   () => import('@/features/employment/DecisionLettersPage')
 );
+const DocumentRepositoryPage = lazy(
+  () => import('@/features/documents/DocumentRepositoryPage')
+);
+const DocumentUploadPage = lazy(
+  () => import('@/features/documents/DocumentUploadPage')
+);
+const DocumentCategoriesPage = lazy(
+  () => import('@/features/documents/DocumentCategoriesPage')
+);
+const LetterTemplatesPage = lazy(
+  () => import('@/features/documents/LetterTemplatesPage')
+);
+const GenerateLetterPage = lazy(
+  () => import('@/features/documents/GenerateLetterPage')
+);
+const ExpiringDocumentsPage = lazy(
+  () => import('@/features/documents/ExpiringDocumentsPage')
+);
 const AttendancePage = lazy(() => import('@/features/attendance/AttendancePage'));
 const LeavePage = lazy(() => import('@/features/leave/LeavePage'));
 const OvertimePage = lazy(() => import('@/features/overtime/OvertimePage'));
@@ -283,6 +301,67 @@ export default function App() {
             <ProtectedRoute requiredPermission="employee.read">
               <LazyRoute>
                 <DecisionLettersPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="documents"
+          element={
+            <ProtectedRoute requiredPermission="employee_document.read">
+              <LazyRoute>
+                <DocumentRepositoryPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="documents/upload"
+          element={
+            <ProtectedRoute requiredPermission="employee_document.create">
+              <LazyRoute>
+                <DocumentUploadPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="documents/categories"
+          element={
+            <ProtectedRoute requiredPermission="employee_document.read">
+              <LazyRoute>
+                <DocumentCategoriesPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="documents/templates"
+          element={
+            <ProtectedRoute requiredPermission="employee_document.read">
+              <LazyRoute>
+                <LetterTemplatesPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="documents/letters"
+          element={
+            <ProtectedRoute requiredPermission="employee_document.read">
+              <LazyRoute>
+                <GenerateLetterPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="documents/expiring"
+          element={
+            <ProtectedRoute requiredPermission="employee_document.read">
+              <LazyRoute>
+                <ExpiringDocumentsPage />
               </LazyRoute>
             </ProtectedRoute>
           }

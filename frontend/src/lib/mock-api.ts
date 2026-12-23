@@ -33,6 +33,9 @@ import type {
   DecisionLetterType,
   DepartmentItem,
   DivisionItem,
+  DocumentCategoryItem,
+  DocumentClassification,
+  DocumentOpenResponse,
   DsarRequestType,
   DsarStatus,
   EmployeeAddressDto,
@@ -55,6 +58,8 @@ import type {
   EmploymentTransactionType,
   EmploymentType,
   ExpiringContractsSummary,
+  ExpiringDocumentsSummary,
+  GeneratedLetterItem,
   RegulatoryParameter,
   Gender,
   JobLevelItem,
@@ -63,6 +68,9 @@ import type {
   LeaveOverview,
   LeaveRequestItem,
   LeaveStatus,
+  LetterTemplateCategory,
+  LetterTemplateItem,
+  ManagedDocumentItem,
   LeaveType,
   MaritalStatus,
   MfaEnrollmentResponse,
@@ -172,6 +180,10 @@ interface MockEmployeeRecord {
 
 interface MockDocumentRecord extends EmployeeDocumentItem {
   blob?: Blob;
+  deleted_at?: string | null;
+  deleted_by?: string | null;
+  retention_until?: string | null;
+  classification?: DocumentClassification;
 }
 
 const SCOPE_RANK: Record<DataScope, number> = {
@@ -4709,10 +4721,13 @@ export async function handleMockRequest<T>(
     const emp = employeesStore.find((e) => e.id === empDocDeleteMatch[1]);
     if (!emp) throw new ApiError(404, 'NOT_FOUND', 'Employee not found');
     if (!isEmployeeInScope(emp, authed, scope)) throw new ApiError(403, 'FORBIDDEN', 'Forbidden');
-    const idx = documentsStore.findIndex((d) => d.id === empDocDeleteMatch[2] && d.employee_id === emp.id);
+    const idx = documentsStore.findIndex((d) => d.id === empDocDeleteMatch[2] && d.employee_id === emp.id && !d.deleted_at);
     if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Document not found');
-    documentsStore.splice(idx, 1);
-    pushAudit(authed, 'DELETE_EMPLOYEE_DOCUMENT', 'employees', 'employee_document', empDocDeleteMatch[2]!);
+    // TODO: hapus fallback setelah HRS-83 selesai — BL-04-05 soft delete mengikuti retensi
+    documentsStore[idx]!.deleted_at = nowIso();
+    documentsStore[idx]!.deleted_by = authed.full_name;
+    documentsStore[idx]!.retention_until = shiftIsoDate(todayIso(), 365 * 5);
+    pushAudit(authed, 'SOFT_DELETE_EMPLOYEE_DOCUMENT', 'documents', 'employee_document', empDocDeleteMatch[2]!);
     return { success: true, data: undefined as T };
   }
 
@@ -4724,7 +4739,7 @@ export async function handleMockRequest<T>(
     if (m === 'GET') {
       const scope = requirePermission(authed, 'employee_document.read');
       if (!isEmployeeInScope(emp, authed, scope)) throw new ApiError(403, 'FORBIDDEN', 'Forbidden');
-      const docs = documentsStore.filter((d) => d.employee_id === emp.id).map(({ blob: _, ...rest }) => rest);
+      const docs = documentsStore.filter((d) => d.employee_id === emp.id && !d.deleted_at).map(({ blob: _, ...rest }) => rest);
       return { success: true, data: docs as T };
     }
     if (m === 'POST') {
@@ -8015,7 +8030,904 @@ export async function handleMockRequest<T>(
     return { success: true, data: created as T };
   }
 
+  // =========================================================================
+  // HR-04 — Document Management Fallback
+  // TODO: hapus fallback setelah HRS-83 selesai
+  // =========================================================================
+  if (pathname === '/documents/categories' && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'employee_document.read');
+    const items = documentCategoriesStore.map((cat) => ({
+      ...cat,
+      document_count: managedDocumentsStore.filter((d) => d.category_id === cat.id && !d.deleted_at).length,
+    }));
+    return { success: true, data: items as T };
+  }
+
+  if (pathname === '/documents/categories' && m === 'POST') {
+    const authed = requireAuth();
+    requirePermission(authed, 'employee_document.create');
+    const p = body as {
+      code: string;
+      name: string;
+      description?: string;
+      default_classification: DocumentClassification;
+      retention_years: number;
+      requires_expiry: boolean;
+      allowed_mime_types?: string[];
+    };
+    const code = (p.code ?? '').trim().toUpperCase();
+    if (!code || !p.name?.trim()) {
+      throw new ApiError(422, 'VALIDATION_ERROR', 'Kode dan nama kategori dokumen wajib diisi.');
+    }
+    if (documentCategoriesStore.some((c) => c.code.toUpperCase() === code)) {
+      throw new ApiError(409, 'DUPLICATE_CATEGORY', `Kode kategori ${code} sudah terdaftar.`);
+    }
+    const created: DocumentCategoryItem = {
+      id: makeUuid('96000000'),
+      code,
+      name: p.name.trim(),
+      description: p.description?.trim() ?? '',
+      default_classification: p.default_classification ?? 'UMUM',
+      retention_years: Math.max(1, Number(p.retention_years || 5)),
+      requires_expiry: Boolean(p.requires_expiry),
+      allowed_mime_types:
+        p.allowed_mime_types && p.allowed_mime_types.length > 0
+          ? p.allowed_mime_types
+          : ['application/pdf', 'image/jpeg', 'image/png'],
+      is_active: true,
+      document_count: 0,
+      updated_at: nowIso(),
+    };
+    documentCategoriesStore.unshift(created);
+    pushAudit(authed, 'CREATE_DOCUMENT_CATEGORY', 'documents', 'document_category', created.id, null, created);
+    return { success: true, data: created as T };
+  }
+
+  const docCatPutMatch = pathname.match(/^\/documents\/categories\/([^/]+)$/);
+  if (docCatPutMatch && m === 'PUT') {
+    const authed = requireAuth();
+    requirePermission(authed, 'employee_document.create');
+    const cat = documentCategoriesStore.find((c) => c.id === docCatPutMatch[1]);
+    if (!cat) throw new ApiError(404, 'NOT_FOUND', 'Kategori dokumen tidak ditemukan.');
+    const p = body as Partial<DocumentCategoryItem>;
+    const before = { ...cat };
+    if (p.name !== undefined) cat.name = p.name.trim();
+    if (p.description !== undefined) cat.description = p.description.trim();
+    if (p.default_classification !== undefined) cat.default_classification = p.default_classification;
+    if (p.retention_years !== undefined) cat.retention_years = Math.max(1, Number(p.retention_years));
+    if (p.requires_expiry !== undefined) cat.requires_expiry = Boolean(p.requires_expiry);
+    if (p.allowed_mime_types !== undefined) cat.allowed_mime_types = p.allowed_mime_types;
+    if (p.is_active !== undefined) cat.is_active = Boolean(p.is_active);
+    cat.updated_at = nowIso();
+    pushAudit(authed, 'UPDATE_DOCUMENT_CATEGORY', 'documents', 'document_category', cat.id, before, cat);
+    return {
+      success: true,
+      data: {
+        ...cat,
+        document_count: managedDocumentsStore.filter((d) => d.category_id === cat.id && !d.deleted_at).length,
+      } as T,
+    };
+  }
+
+  if (pathname === '/documents/templates' && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'employee_document.read');
+    const category = sp.get('category') || '';
+    const q = (sp.get('search') ?? '').trim().toLowerCase();
+    let items = [...letterTemplatesStore];
+    if (category) items = items.filter((t) => t.category === category);
+    if (q) {
+      items = items.filter(
+        (t) => t.code.toLowerCase().includes(q) || t.name.toLowerCase().includes(q)
+      );
+    }
+    return { success: true, data: items as T };
+  }
+
+  if (pathname === '/documents/templates' && m === 'POST') {
+    const authed = requireAuth();
+    requirePermission(authed, 'employee_document.create');
+    const p = body as {
+      code: string;
+      name: string;
+      category: LetterTemplateCategory;
+      description?: string;
+      body_template: string;
+      change_note?: string;
+    };
+    const code = (p.code ?? '').trim().toUpperCase();
+    if (!code || !p.name?.trim() || !p.body_template?.trim()) {
+      throw new ApiError(422, 'VALIDATION_ERROR', 'Kode, nama, dan isi template surat wajib diisi.');
+    }
+    if (letterTemplatesStore.some((t) => t.code.toUpperCase() === code)) {
+      throw new ApiError(409, 'DUPLICATE_TEMPLATE', `Kode template ${code} sudah digunakan.`);
+    }
+    const placeholders = extractTemplatePlaceholders(p.body_template);
+    const now = nowIso();
+    const created: LetterTemplateItem = {
+      id: makeUuid('96200000'),
+      code,
+      name: p.name.trim(),
+      category: p.category ?? 'SK',
+      description: p.description?.trim() ?? '',
+      current_version: 1,
+      body_template: p.body_template,
+      placeholders,
+      is_active: true,
+      updated_by: authed.full_name,
+      updated_at: now,
+      versions: [
+        {
+          version: 1,
+          body_template: p.body_template,
+          placeholders,
+          change_note: p.change_note?.trim() || 'Versi awal template',
+          created_by: authed.full_name,
+          created_at: now,
+        },
+      ],
+    };
+    letterTemplatesStore.unshift(created);
+    pushAudit(authed, 'CREATE_LETTER_TEMPLATE', 'documents', 'letter_template', created.id, null, created);
+    return { success: true, data: created as T };
+  }
+
+  const tplPutMatch = pathname.match(/^\/documents\/templates\/([^/]+)$/);
+  if (tplPutMatch && m === 'PUT') {
+    const authed = requireAuth();
+    requirePermission(authed, 'employee_document.create');
+    const tpl = letterTemplatesStore.find((t) => t.id === tplPutMatch[1]);
+    if (!tpl) throw new ApiError(404, 'NOT_FOUND', 'Template surat tidak ditemukan.');
+    const p = body as {
+      name?: string;
+      category?: LetterTemplateCategory;
+      description?: string;
+      body_template?: string;
+      change_note?: string;
+      is_active?: boolean;
+    };
+    const before = { current_version: tpl.current_version, name: tpl.name };
+    if (p.name !== undefined) tpl.name = p.name.trim();
+    if (p.category !== undefined) tpl.category = p.category;
+    if (p.description !== undefined) tpl.description = p.description.trim();
+    if (p.is_active !== undefined) tpl.is_active = Boolean(p.is_active);
+    const now = nowIso();
+    // BL-04-04: Pembaruan body template menerbitkan versi baru tanpa mengubah surat lama
+    if (p.body_template !== undefined && p.body_template !== tpl.body_template) {
+      const nextVersion = tpl.current_version + 1;
+      const placeholders = extractTemplatePlaceholders(p.body_template);
+      tpl.current_version = nextVersion;
+      tpl.body_template = p.body_template;
+      tpl.placeholders = placeholders;
+      tpl.versions.unshift({
+        version: nextVersion,
+        body_template: p.body_template,
+        placeholders,
+        change_note: p.change_note?.trim() || `Pembaruan versi v${nextVersion}`,
+        created_by: authed.full_name,
+        created_at: now,
+      });
+    }
+    tpl.updated_by = authed.full_name;
+    tpl.updated_at = now;
+    pushAudit(authed, 'UPDATE_LETTER_TEMPLATE', 'documents', 'letter_template', tpl.id, before, {
+      current_version: tpl.current_version,
+      name: tpl.name,
+    });
+    return { success: true, data: tpl as T };
+  }
+
+  if (pathname === '/documents/letters' && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'employee_document.read');
+    const q = (sp.get('search') ?? '').trim().toLowerCase();
+    let items = [...generatedLettersStore];
+    if (q) {
+      items = items.filter(
+        (l) =>
+          l.letter_number.toLowerCase().includes(q) ||
+          l.employee_name.toLowerCase().includes(q) ||
+          l.template_name.toLowerCase().includes(q)
+      );
+    }
+    return { success: true, data: items as T };
+  }
+
+  if (pathname === '/documents/letters' && m === 'POST') {
+    const authed = requireAuth();
+    requirePermission(authed, 'employee_document.create');
+    const p = body as {
+      template_id: string;
+      employee_id: string;
+      title?: string;
+      effective_date?: string | null;
+      classification?: DocumentClassification;
+      custom_values?: Record<string, string>;
+    };
+    const tpl = letterTemplatesStore.find((t) => t.id === p.template_id);
+    if (!tpl) throw new ApiError(404, 'NOT_FOUND', 'Template surat tidak ditemukan.');
+    const emp = employeesStore.find((e) => e.id === p.employee_id);
+    if (!emp) throw new ApiError(404, 'NOT_FOUND', 'Karyawan tidak ditemukan.');
+    const deptName = resolveDepartmentName(emp.department_id);
+    const posName = resolvePositionName(emp.position_id);
+    const issuedDate = todayIso();
+    const snapshot: Record<string, string> = {
+      employee_name: emp.full_name,
+      employee_number: emp.employee_number,
+      department_name: deptName,
+      position_name: posName,
+      effective_date: p.effective_date || issuedDate,
+      issued_date: issuedDate,
+      ...(p.custom_values ?? {}),
+    };
+    const renderedContent = renderTemplateBody(tpl.body_template, snapshot);
+    const seq = String(generatedLettersStore.length + 1).padStart(3, '0');
+    const letterNumber = `DOC/${tpl.code}/${new Date().getFullYear()}/${seq}`;
+    const created: GeneratedLetterItem = {
+      id: makeUuid('96300000'),
+      letter_number: letterNumber,
+      title: p.title?.trim() || `${tpl.name} — ${emp.full_name}`,
+      template_id: tpl.id,
+      template_code: tpl.code,
+      template_name: tpl.name,
+      template_version: tpl.current_version,
+      employee_id: emp.id,
+      employee_number: emp.employee_number,
+      employee_name: emp.full_name,
+      department_name: deptName,
+      position_name: posName,
+      issued_date: issuedDate,
+      effective_date: p.effective_date || null,
+      classification: p.classification ?? 'TERBATAS',
+      rendered_content: renderedContent,
+      data_snapshot: snapshot,
+      created_by: authed.full_name,
+      created_at: nowIso(),
+    };
+    generatedLettersStore.unshift(created);
+    pushAudit(authed, 'GENERATE_LETTER', 'documents', 'generated_letter', created.id, null, {
+      letter_number: created.letter_number,
+      template_code: created.template_code,
+      template_version: created.template_version,
+      employee_id: created.employee_id,
+    });
+    return { success: true, data: created as T };
+  }
+
+  if (pathname === '/documents/expiring' && m === 'GET') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'employee_document.read');
+    const withinDays = Number(sp.get('days') || '90');
+    const categoryId = sp.get('category_id') || '';
+    const hydrated = managedDocumentsStore
+      .filter((d) => !d.deleted_at && Boolean(d.expiry_date))
+      .filter((d) => {
+        const emp = employeesStore.find((e) => e.id === d.employee_id);
+        return emp ? isEmployeeInScope(emp, authed, scope) : true;
+      })
+      .map((d) => hydrateManagedDocument(d, authed));
+    const filtered = hydrated
+      .filter((d) => (categoryId ? d.category_id === categoryId : true))
+      .filter((d) => d.days_until_expiry !== null && d.days_until_expiry <= withinDays)
+      .sort((a, b) => (a.days_until_expiry ?? 9999) - (b.days_until_expiry ?? 9999));
+
+    const summary: ExpiringDocumentsSummary = {
+      total_tracked: hydrated.length,
+      expired_count: hydrated.filter((d) => (d.days_until_expiry ?? 1) < 0).length,
+      within_30_days: hydrated.filter((d) => d.days_until_expiry !== null && d.days_until_expiry >= 0 && d.days_until_expiry <= 30).length,
+      within_60_days: hydrated.filter((d) => d.days_until_expiry !== null && d.days_until_expiry > 30 && d.days_until_expiry <= 60).length,
+      within_90_days: hydrated.filter((d) => d.days_until_expiry !== null && d.days_until_expiry > 60 && d.days_until_expiry <= 90).length,
+      items: filtered,
+    };
+    return { success: true, data: summary as T };
+  }
+
+  const docRemindMatch = pathname.match(/^\/documents\/([^/]+)\/remind$/);
+  if (docRemindMatch && m === 'POST') {
+    const authed = requireAuth();
+    requirePermission(authed, 'employee_document.create');
+    const doc = managedDocumentsStore.find((d) => d.id === docRemindMatch[1] && !d.deleted_at);
+    if (!doc) throw new ApiError(404, 'NOT_FOUND', 'Dokumen tidak ditemukan.');
+    doc.last_reminded_at = nowIso();
+    pushAudit(authed, 'SEND_DOCUMENT_EXPIRY_REMINDER', 'documents', 'document', doc.id, null, {
+      employee_id: doc.employee_id,
+      title: doc.title,
+      expiry_date: doc.expiry_date,
+    });
+    return { success: true, data: hydrateManagedDocument(doc, authed) as T };
+  }
+
+  const docOpenMatch = pathname.match(/^\/documents\/([^/]+)\/open$/);
+  if (docOpenMatch && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'employee_document.read');
+    const doc = managedDocumentsStore.find((d) => d.id === docOpenMatch[1]);
+    if (!doc) throw new ApiError(404, 'NOT_FOUND', 'Dokumen tidak ditemukan.');
+    const hydrated = hydrateManagedDocument(doc, authed);
+    // BL-04-02: Enforcement klasifikasi akses
+    if (!hydrated.can_access) {
+      pushAudit(authed, 'ACCESS_DENIED_DOCUMENT', 'documents', 'document', doc.id, null, {
+        classification: doc.classification,
+        reason: hydrated.access_denied_reason,
+      });
+      throw new ApiError(403, 'DOCUMENT_ACCESS_DENIED', hydrated.access_denied_reason ?? 'Akses ditolak berdasarkan klasifikasi dokumen.');
+    }
+    let auditLogId: string | null = null;
+    const shouldAudit = doc.classification === 'TERBATAS' || doc.classification === 'RAHASIA';
+    // BL-04-03: Unduh dan pembukaan dokumen Terbatas/Rahasia tercatat pada audit log
+    if (shouldAudit) {
+      pushAudit(authed, 'OPEN_SENSITIVE_DOCUMENT', 'documents', 'document', doc.id, null, {
+        title: doc.title,
+        classification: doc.classification,
+        employee_id: doc.employee_id,
+      });
+      auditLogId = auditLogsStore[0]?.id ?? null;
+    }
+    const resp: DocumentOpenResponse = {
+      document: hydrated,
+      preview_text: `Dokumen: ${doc.title}\nBerkas: ${doc.file_name} (${doc.verified_mime_type})\nKlasifikasi: ${doc.classification}\nStatus Pemindaian: ${doc.scan_status}\nKaryawan: ${hydrated.employee_name} (${hydrated.employee_number})`,
+      audit_logged: shouldAudit,
+      audit_log_id: auditLogId,
+    };
+    return { success: true, data: resp as T };
+  }
+
+  const docRestoreMatch = pathname.match(/^\/documents\/([^/]+)\/restore$/);
+  if (docRestoreMatch && m === 'POST') {
+    const authed = requireAuth();
+    requirePermission(authed, 'employee_document.delete');
+    const doc = managedDocumentsStore.find((d) => d.id === docRestoreMatch[1]);
+    if (!doc) throw new ApiError(404, 'NOT_FOUND', 'Dokumen tidak ditemukan.');
+    doc.deleted_at = null;
+    doc.deleted_by = null;
+    doc.retention_until = null;
+    pushAudit(authed, 'RESTORE_DOCUMENT', 'documents', 'document', doc.id);
+    return { success: true, data: hydrateManagedDocument(doc, authed) as T };
+  }
+
+  const docDeleteMatch = pathname.match(/^\/documents\/([^/]+)$/);
+  if (docDeleteMatch && m === 'DELETE') {
+    const authed = requireAuth();
+    requirePermission(authed, 'employee_document.delete');
+    const doc = managedDocumentsStore.find((d) => d.id === docDeleteMatch[1] && !d.deleted_at);
+    if (!doc) throw new ApiError(404, 'NOT_FOUND', 'Dokumen tidak ditemukan atau sudah dihapus lunak.');
+    const cat = documentCategoriesStore.find((c) => c.id === doc.category_id);
+    const retentionYears = cat?.retention_years ?? 5;
+    // BL-04-05: Penghapusan lunak; penghapusan permanen mengikuti kebijakan retensi
+    doc.deleted_at = nowIso();
+    doc.deleted_by = authed.full_name;
+    doc.retention_until = shiftIsoDate(todayIso(), retentionYears * 365);
+    pushAudit(authed, 'SOFT_DELETE_DOCUMENT', 'documents', 'document', doc.id, null, {
+      title: doc.title,
+      retention_until: doc.retention_until,
+    });
+    return { success: true, data: hydrateManagedDocument(doc, authed) as T };
+  }
+
+  if (pathname === '/documents' && m === 'GET') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'employee_document.read');
+    const q = (sp.get('search') ?? '').trim().toLowerCase();
+    const employeeId = sp.get('employee_id') || '';
+    const categoryId = sp.get('category_id') || '';
+    const classification = sp.get('classification') || '';
+    const includeDeleted = sp.get('include_deleted') === 'true';
+
+    let items = managedDocumentsStore
+      .filter((d) => (includeDeleted ? true : !d.deleted_at))
+      .filter((d) => {
+        const emp = employeesStore.find((e) => e.id === d.employee_id);
+        return emp ? isEmployeeInScope(emp, authed, scope) : true;
+      })
+      .map((d) => hydrateManagedDocument(d, authed));
+
+    if (employeeId) items = items.filter((d) => d.employee_id === employeeId);
+    if (categoryId) items = items.filter((d) => d.category_id === categoryId);
+    if (classification) items = items.filter((d) => d.classification === classification);
+    if (q) {
+      items = items.filter(
+        (d) =>
+          d.title.toLowerCase().includes(q) ||
+          d.file_name.toLowerCase().includes(q) ||
+          d.employee_name.toLowerCase().includes(q) ||
+          d.category_name.toLowerCase().includes(q)
+      );
+    }
+    return { success: true, data: items as T };
+  }
+
+  if (pathname === '/documents' && m === 'POST') {
+    const authed = requireAuth();
+    requirePermission(authed, 'employee_document.create');
+    const p = body as {
+      employee_id: string;
+      category_id: string;
+      title: string;
+      file_name: string;
+      mime_type: string;
+      file_size_bytes: number;
+      content_signature_hex?: string;
+      classification: DocumentClassification;
+      allowed_roles?: string[];
+      issue_date?: string | null;
+      expiry_date?: string | null;
+      simulate_malware?: boolean;
+    };
+    const emp = employeesStore.find((e) => e.id === p.employee_id);
+    if (!emp) throw new ApiError(404, 'NOT_FOUND', 'Karyawan tidak ditemukan.');
+    const cat = documentCategoriesStore.find((c) => c.id === p.category_id);
+    if (!cat) throw new ApiError(404, 'NOT_FOUND', 'Kategori dokumen tidak ditemukan.');
+    if (!p.title?.trim() || !p.file_name?.trim()) {
+      throw new ApiError(422, 'VALIDATION_ERROR', 'Judul dokumen dan berkas wajib diisi.');
+    }
+    // BL-04-01: Pemindaian keamanan & verifikasi isi berkas (bukan hanya ekstensi)
+    const lowerName = p.file_name.toLowerCase();
+    const sig = (p.content_signature_hex ?? '').toUpperCase();
+    if (p.simulate_malware || lowerName.includes('eicar') || lowerName.includes('malware')) {
+      throw new ApiError(422, 'MALWARE_DETECTED', 'Berkas ditolak oleh pemindai keamanan: terindikasi konten berbahaya (BL-04-01).');
+    }
+    if (sig.startsWith('4D5A') || sig.startsWith('7F454C46') || lowerName.endsWith('.exe') || lowerName.endsWith('.bat') || lowerName.endsWith('.sh')) {
+      throw new ApiError(422, 'CONTENT_VALIDATION_FAILED', 'Berkas ditolak: isi file terdeteksi sebagai executable/skrip berbahaya, tidak sesuai tipe dokumen yang diizinkan (BL-04-01).');
+    }
+    const verifiedMime = verifyMimeFromSignature(sig, p.mime_type, lowerName);
+    if (!verifiedMime) {
+      throw new ApiError(
+        422,
+        'CONTENT_VALIDATION_FAILED',
+        'Berkas ditolak: magic bytes / isi berkas tidak cocok dengan ekstensi atau tipe MIME yang diizinkan (BL-04-01).'
+      );
+    }
+    if (p.classification === 'RAHASIA' && (!p.allowed_roles || p.allowed_roles.length === 0)) {
+      throw new ApiError(422, 'VALIDATION_ERROR', 'Dokumen klasifikasi Rahasia wajib menentukan minimal satu peran yang ditunjuk (BL-04-02).');
+    }
+    if (cat.requires_expiry && !p.expiry_date) {
+      throw new ApiError(422, 'VALIDATION_ERROR', `Kategori ${cat.name} mewajibkan tanggal kedaluwarsa.`);
+    }
+
+    const created: MockManagedDocumentRecord = {
+      id: makeUuid('96100000'),
+      employee_id: emp.id,
+      category_id: cat.id,
+      title: p.title.trim(),
+      file_name: p.file_name.trim(),
+      mime_type: p.mime_type || verifiedMime,
+      verified_mime_type: verifiedMime,
+      file_size_bytes: Math.max(128, Number(p.file_size_bytes || 1024)),
+      classification: p.classification ?? cat.default_classification,
+      allowed_roles: p.classification === 'RAHASIA' ? p.allowed_roles ?? ['Super Admin'] : [],
+      scan_status: 'CLEAN',
+      scan_message: `Terverifikasi aman (${verifiedMime})`,
+      issue_date: p.issue_date || todayIso(),
+      expiry_date: p.expiry_date || null,
+      uploaded_by: authed.id,
+      uploaded_by_name: authed.full_name,
+      created_at: nowIso(),
+      deleted_at: null,
+      deleted_by: null,
+      retention_until: null,
+      last_reminded_at: null,
+    };
+    managedDocumentsStore.unshift(created);
+    pushAudit(authed, 'UPLOAD_DOCUMENT', 'documents', 'document', created.id, null, {
+      title: created.title,
+      classification: created.classification,
+      verified_mime_type: created.verified_mime_type,
+      scan_status: created.scan_status,
+    });
+    return { success: true, data: hydrateManagedDocument(created, authed) as T };
+  }
+
   throw new ApiError(404, 'NOT_FOUND', `Mock route not implemented: ${m} ${pathname}`);
+}
+
+// In-memory stores & helpers for HR-04 Document Management fallback
+// TODO: hapus fallback setelah HRS-83 selesai
+interface MockManagedDocumentRecord {
+  id: string;
+  employee_id: string;
+  category_id: string;
+  title: string;
+  file_name: string;
+  mime_type: string;
+  verified_mime_type: string;
+  file_size_bytes: number;
+  classification: DocumentClassification;
+  allowed_roles: string[];
+  scan_status: 'PENDING' | 'CLEAN' | 'REJECTED';
+  scan_message: string | null;
+  issue_date: string | null;
+  expiry_date: string | null;
+  uploaded_by: string;
+  uploaded_by_name: string;
+  created_at: string;
+  deleted_at: string | null;
+  deleted_by: string | null;
+  retention_until: string | null;
+  last_reminded_at: string | null;
+}
+
+const DOC_CAT_IDS = {
+  IDENTITY: '96000000-0000-4000-8000-000000000001',
+  CONTRACT: '96000000-0000-4000-8000-000000000002',
+  CERTIFICATE: '96000000-0000-4000-8000-000000000003',
+  MEDICAL: '96000000-0000-4000-8000-000000000004',
+  DISCIPLINARY: '96000000-0000-4000-8000-000000000005',
+};
+
+const documentCategoriesStore: DocumentCategoryItem[] = [
+  {
+    id: DOC_CAT_IDS.IDENTITY,
+    code: 'ID_IDENTITY',
+    name: 'Identitas & Kependudukan',
+    description: 'KTP, NPWP, KK, Paspor, dan KITAS karyawan.',
+    default_classification: 'TERBATAS',
+    retention_years: 7,
+    requires_expiry: true,
+    allowed_mime_types: ['application/pdf', 'image/jpeg', 'image/png'],
+    is_active: true,
+    document_count: 0,
+    updated_at: '2026-01-10T08:00:00Z',
+  },
+  {
+    id: DOC_CAT_IDS.CONTRACT,
+    code: 'EMP_CONTRACT',
+    name: 'Perjanjian Kerja & SK',
+    description: 'PKWT, PKWTT, Addendum, dan Surat Keputusan kepegawaian.',
+    default_classification: 'TERBATAS',
+    retention_years: 10,
+    requires_expiry: false,
+    allowed_mime_types: ['application/pdf'],
+    is_active: true,
+    document_count: 0,
+    updated_at: '2026-01-10T08:00:00Z',
+  },
+  {
+    id: DOC_CAT_IDS.CERTIFICATE,
+    code: 'CERT_LICENSE',
+    name: 'Sertifikasi & Lisensi Profesi',
+    description: 'Sertifikat K3, SIO, STR, dan lisensi teknis yang memiliki masa berlaku.',
+    default_classification: 'UMUM',
+    retention_years: 5,
+    requires_expiry: true,
+    allowed_mime_types: ['application/pdf', 'image/jpeg', 'image/png'],
+    is_active: true,
+    document_count: 0,
+    updated_at: '2026-01-10T08:00:00Z',
+  },
+  {
+    id: DOC_CAT_IDS.MEDICAL,
+    code: 'MED_MCU',
+    name: 'Rekam Medis & MCU',
+    description: 'Hasil Medical Check-Up dan surat keterangan kesehatan sensitif.',
+    default_classification: 'RAHASIA',
+    retention_years: 10,
+    requires_expiry: true,
+    allowed_mime_types: ['application/pdf'],
+    is_active: true,
+    document_count: 0,
+    updated_at: '2026-01-10T08:00:00Z',
+  },
+  {
+    id: DOC_CAT_IDS.DISCIPLINARY,
+    code: 'HR_DISCIPLINE',
+    name: 'Surat Peringatan & Investigasi',
+    description: 'Dokumen SP1/SP2/SP3 dan berita acara pemeriksaan internal.',
+    default_classification: 'RAHASIA',
+    retention_years: 7,
+    requires_expiry: true,
+    allowed_mime_types: ['application/pdf'],
+    is_active: true,
+    document_count: 0,
+    updated_at: '2026-01-10T08:00:00Z',
+  },
+];
+
+const managedDocumentsStore: MockManagedDocumentRecord[] = [
+  {
+    id: '96100000-0000-4000-8000-000000000001',
+    employee_id: EMP_IDS.BUDI,
+    category_id: DOC_CAT_IDS.CERTIFICATE,
+    title: 'Sertifikat Ahli K3 Umum 2026',
+    file_name: 'budi_santoso_k3_2026.pdf',
+    mime_type: 'application/pdf',
+    verified_mime_type: 'application/pdf',
+    file_size_bytes: 342100,
+    classification: 'UMUM',
+    allowed_roles: [],
+    scan_status: 'CLEAN',
+    scan_message: 'Terverifikasi aman (application/pdf)',
+    issue_date: '2025-01-15',
+    expiry_date: shiftIsoDate(todayIso(), 18),
+    uploaded_by: USER_IDS.HR_MGR,
+    uploaded_by_name: 'Nadia Kusuma',
+    created_at: '2025-01-16T09:00:00Z',
+    deleted_at: null,
+    deleted_by: null,
+    retention_until: null,
+    last_reminded_at: null,
+  },
+  {
+    id: '96100000-0000-4000-8000-000000000002',
+    employee_id: EMP_IDS.RINA,
+    category_id: DOC_CAT_IDS.CONTRACT,
+    title: 'PKWTT & Addendum Promosi Senior Engineer',
+    file_name: 'rina_wijaya_pkwtt_2026.pdf',
+    mime_type: 'application/pdf',
+    verified_mime_type: 'application/pdf',
+    file_size_bytes: 518200,
+    classification: 'TERBATAS',
+    allowed_roles: [],
+    scan_status: 'CLEAN',
+    scan_message: 'Terverifikasi aman (application/pdf)',
+    issue_date: '2026-01-02',
+    expiry_date: shiftIsoDate(todayIso(), 48),
+    uploaded_by: USER_IDS.HR_MGR,
+    uploaded_by_name: 'Nadia Kusuma',
+    created_at: '2026-01-02T10:30:00Z',
+    deleted_at: null,
+    deleted_by: null,
+    retention_until: null,
+    last_reminded_at: null,
+  },
+  {
+    id: '96100000-0000-4000-8000-000000000003',
+    employee_id: EMP_IDS.BUDI,
+    category_id: DOC_CAT_IDS.MEDICAL,
+    title: 'Hasil MCU Tahunan 2026 (Rahasia)',
+    file_name: 'budi_santoso_mcu_2026.pdf',
+    mime_type: 'application/pdf',
+    verified_mime_type: 'application/pdf',
+    file_size_bytes: 612400,
+    classification: 'RAHASIA',
+    allowed_roles: ['Super Admin', 'HR Director'],
+    scan_status: 'CLEAN',
+    scan_message: 'Terverifikasi aman (application/pdf)',
+    issue_date: '2026-02-01',
+    expiry_date: shiftIsoDate(todayIso(), -5),
+    uploaded_by: USER_IDS.ADMIN,
+    uploaded_by_name: 'System Super Admin',
+    created_at: '2026-02-02T11:00:00Z',
+    deleted_at: null,
+    deleted_by: null,
+    retention_until: null,
+    last_reminded_at: null,
+  },
+  {
+    id: '96100000-0000-4000-8000-000000000004',
+    employee_id: EMP_IDS.SITI,
+    category_id: DOC_CAT_IDS.IDENTITY,
+    title: 'Paspor Dinas Internasional',
+    file_name: 'dina_pratiwi_passport.pdf',
+    mime_type: 'application/pdf',
+    verified_mime_type: 'application/pdf',
+    file_size_bytes: 289000,
+    classification: 'TERBATAS',
+    allowed_roles: [],
+    scan_status: 'CLEAN',
+    scan_message: 'Terverifikasi aman (application/pdf)',
+    issue_date: '2022-03-10',
+    expiry_date: shiftIsoDate(todayIso(), 74),
+    uploaded_by: USER_IDS.HR_MGR,
+    uploaded_by_name: 'Nadia Kusuma',
+    created_at: '2022-03-12T08:15:00Z',
+    deleted_at: null,
+    deleted_by: null,
+    retention_until: null,
+    last_reminded_at: null,
+  },
+];
+
+const letterTemplatesStore: LetterTemplateItem[] = [
+  {
+    id: '96200000-0000-4000-8000-000000000001',
+    code: 'SK-PROMOSI',
+    name: 'Surat Keputusan Promosi Jabatan',
+    category: 'SK',
+    description: 'Template resmi SK promosi jabatan dengan penyesuaian posisi dan tanggal efektif.',
+    current_version: 2,
+    body_template:
+      'SURAT KEPUTUSAN PROMOSI\n\nDengan ini Perusahaan menetapkan bahwa:\nNama: {{employee_name}}\nNIK Karyawan: {{employee_number}}\nDepartemen: {{department_name}}\nJabatan Baru: {{position_name}}\nTanggal Efektif: {{effective_date}}\n\nDemikian keputusan ini diterbitkan pada {{issued_date}} untuk dilaksanakan sebagaimana mestinya.',
+    placeholders: ['employee_name', 'employee_number', 'department_name', 'position_name', 'effective_date', 'issued_date'],
+    is_active: true,
+    updated_by: 'Nadia Kusuma',
+    updated_at: '2026-06-15T09:00:00Z',
+    versions: [
+      {
+        version: 2,
+        body_template:
+          'SURAT KEPUTUSAN PROMOSI\n\nDengan ini Perusahaan menetapkan bahwa:\nNama: {{employee_name}}\nNIK Karyawan: {{employee_number}}\nDepartemen: {{department_name}}\nJabatan Baru: {{position_name}}\nTanggal Efektif: {{effective_date}}\n\nDemikian keputusan ini diterbitkan pada {{issued_date}} untuk dilaksanakan sebagaimana mestinya.',
+        placeholders: ['employee_name', 'employee_number', 'department_name', 'position_name', 'effective_date', 'issued_date'],
+        change_note: 'Menambahkan klausul tanggal terbit otomatis sesuai standar legal 2026',
+        created_by: 'Nadia Kusuma',
+        created_at: '2026-06-15T09:00:00Z',
+      },
+      {
+        version: 1,
+        body_template:
+          'SURAT KEPUTUSAN PROMOSI\nNama: {{employee_name}} ({{employee_number}})\nJabatan Baru: {{position_name}} di {{department_name}}\nEfektif: {{effective_date}}',
+        placeholders: ['employee_name', 'employee_number', 'position_name', 'department_name', 'effective_date'],
+        change_note: 'Versi awal template SK Promosi',
+        created_by: 'System Super Admin',
+        created_at: '2026-01-05T08:00:00Z',
+      },
+    ],
+  },
+  {
+    id: '96200000-0000-4000-8000-000000000002',
+    code: 'SURAT-KET-KERJA',
+    name: 'Surat Keterangan Kerja (Paklaring / Referensi)',
+    category: 'CERTIFICATE',
+    description: 'Surat keterangan aktif bekerja untuk keperluan perbankan, visa, atau administrasi.',
+    current_version: 1,
+    body_template:
+      'SURAT KETERANGAN KERJA\n\nYang bertanda tangan di bawah ini menerangkan bahwa:\nNama: {{employee_name}}\nID Karyawan: {{employee_number}}\nJabatan: {{position_name}} ({{department_name}})\nKeperluan: {{purpose}}\n\nAdalah benar karyawan aktif Perusahaan hingga tanggal {{issued_date}}.',
+    placeholders: ['employee_name', 'employee_number', 'position_name', 'department_name', 'purpose', 'issued_date'],
+    is_active: true,
+    updated_by: 'Nadia Kusuma',
+    updated_at: '2026-02-01T10:00:00Z',
+    versions: [
+      {
+        version: 1,
+        body_template:
+          'SURAT KETERANGAN KERJA\n\nYang bertanda tangan di bawah ini menerangkan bahwa:\nNama: {{employee_name}}\nID Karyawan: {{employee_number}}\nJabatan: {{position_name}} ({{department_name}})\nKeperluan: {{purpose}}\n\nAdalah benar karyawan aktif Perusahaan hingga tanggal {{issued_date}}.',
+        placeholders: ['employee_name', 'employee_number', 'position_name', 'department_name', 'purpose', 'issued_date'],
+        change_note: 'Versi awal surat keterangan kerja',
+        created_by: 'Nadia Kusuma',
+        created_at: '2026-02-01T10:00:00Z',
+      },
+    ],
+  },
+];
+
+const generatedLettersStore: GeneratedLetterItem[] = [
+  {
+    id: '96300000-0000-4000-8000-000000000001',
+    letter_number: 'DOC/SK-PROMOSI/2026/001',
+    title: 'Surat Keputusan Promosi Jabatan — Rina Wijaya',
+    template_id: '96200000-0000-4000-8000-000000000001',
+    template_code: 'SK-PROMOSI',
+    template_name: 'Surat Keputusan Promosi Jabatan',
+    template_version: 1,
+    employee_id: EMP_IDS.RINA,
+    employee_number: 'EMP-2024-002',
+    employee_name: 'Rina Wijaya',
+    department_name: 'Engineering',
+    position_name: 'Senior Software Engineer',
+    issued_date: '2026-03-01',
+    effective_date: '2026-03-15',
+    classification: 'TERBATAS',
+    rendered_content:
+      'SURAT KEPUTUSAN PROMOSI\nNama: Rina Wijaya (EMP-2024-002)\nJabatan Baru: Senior Software Engineer di Engineering\nEfektif: 2026-03-15',
+    data_snapshot: {
+      employee_name: 'Rina Wijaya',
+      employee_number: 'EMP-2024-002',
+      department_name: 'Engineering',
+      position_name: 'Senior Software Engineer',
+      effective_date: '2026-03-15',
+    },
+    created_by: 'Nadia Kusuma',
+    created_at: '2026-03-01T09:15:00Z',
+  },
+];
+
+function extractTemplatePlaceholders(bodyTemplate: string): string[] {
+  const matches = bodyTemplate.match(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g) ?? [];
+  const names = matches.map((m) => m.replace(/\{\{|\}\}/g, '').trim());
+  return Array.from(new Set(names));
+}
+
+function renderTemplateBody(bodyTemplate: string, snapshot: Record<string, string>): string {
+  return bodyTemplate.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_, key: string) => {
+    return snapshot[key] ?? `[${key}]`;
+  });
+}
+
+function verifyMimeFromSignature(sigHex: string, declaredMime: string, lowerName: string): string | null {
+  if (sigHex) {
+    if (sigHex.startsWith('25504446')) return 'application/pdf';
+    if (sigHex.startsWith('89504E47')) return 'image/png';
+    if (sigHex.startsWith('FFD8FF')) return 'image/jpeg';
+    if (sigHex.startsWith('504B0304')) return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    return null;
+  }
+  const allowedMimes = [
+    'application/pdf',
+    'image/png',
+    'image/jpeg',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  ];
+  if (declaredMime && allowedMimes.includes(declaredMime)) return declaredMime;
+  if (lowerName.endsWith('.pdf')) return 'application/pdf';
+  if (lowerName.endsWith('.png')) return 'image/png';
+  if (lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')) return 'image/jpeg';
+  if (lowerName.endsWith('.docx')) return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  return null;
+}
+
+function evaluateDocumentAccess(
+  doc: MockManagedDocumentRecord,
+  authed: AuthenticatedUser
+): { canAccess: boolean; reason: string | null } {
+  const roleNames = authed.roles.map((r) => r.name.toLowerCase());
+  const isSuperAdminOrHrd = roleNames.some((n) => n.includes('super admin') || n.includes('hr director') || n.includes('hrd'));
+  const isHrManager = roleNames.some((n) => n.includes('hr manager') || n.includes('hrm'));
+  const isHr = isSuperAdminOrHrd || isHrManager || roleNames.some((n) => n.includes('hr'));
+  const isOwner = authed.employee_id === doc.employee_id;
+
+  if (doc.classification === 'UMUM') {
+    if (isHr || isOwner || hasPerm(authed, 'employee_document.read')) {
+      return { canAccess: true, reason: null };
+    }
+    return { canAccess: false, reason: 'Dokumen Umum hanya dapat dibaca oleh HR atau karyawan pemilik (BL-04-02).' };
+  }
+
+  if (doc.classification === 'TERBATAS') {
+    if (isSuperAdminOrHrd || isHrManager) {
+      return { canAccess: true, reason: null };
+    }
+    return {
+      canAccess: false,
+      reason: 'Klasifikasi Terbatas hanya dapat diakses oleh HRM atau HRD (BL-04-02).',
+    };
+  }
+
+  // RAHASIA: HRD dan peran yang ditunjuk
+  if (isSuperAdminOrHrd) {
+    return { canAccess: true, reason: null };
+  }
+  const allowedLower = doc.allowed_roles.map((r) => r.toLowerCase());
+  const hasDesignatedRole = roleNames.some((r) => allowedLower.includes(r));
+  if (hasDesignatedRole) {
+    return { canAccess: true, reason: null };
+  }
+  return {
+    canAccess: false,
+    reason: `Klasifikasi Rahasia hanya untuk HRD atau peran ditunjuk (${doc.allowed_roles.join(', ') || 'HRD'}) (BL-04-02).`,
+  };
+}
+
+function hydrateManagedDocument(doc: MockManagedDocumentRecord, authed: AuthenticatedUser): ManagedDocumentItem {
+  const emp = employeesStore.find((e) => e.id === doc.employee_id);
+  const cat = documentCategoriesStore.find((c) => c.id === doc.category_id);
+  const access = evaluateDocumentAccess(doc, authed);
+  let daysUntilExpiry: number | null = null;
+  if (doc.expiry_date) {
+    const expMs = new Date(`${doc.expiry_date}T00:00:00Z`).getTime();
+    const todayMs = new Date(`${todayIso()}T00:00:00Z`).getTime();
+    daysUntilExpiry = Math.round((expMs - todayMs) / (1000 * 60 * 60 * 24));
+  }
+  return {
+    id: doc.id,
+    employee_id: doc.employee_id,
+    employee_number: emp?.employee_number ?? '-',
+    employee_name: emp?.full_name ?? 'Unknown Employee',
+    department_name: emp ? resolveDepartmentName(emp.department_id) : '-',
+    category_id: doc.category_id,
+    category_code: cat?.code ?? 'OTHER',
+    category_name: cat?.name ?? 'Lainnya',
+    title: doc.title,
+    file_name: doc.file_name,
+    mime_type: doc.mime_type,
+    verified_mime_type: doc.verified_mime_type,
+    file_size_bytes: doc.file_size_bytes,
+    classification: doc.classification,
+    allowed_roles: doc.allowed_roles,
+    scan_status: doc.scan_status,
+    scan_message: doc.scan_message,
+    issue_date: doc.issue_date,
+    expiry_date: doc.expiry_date,
+    days_until_expiry: daysUntilExpiry,
+    uploaded_by: doc.uploaded_by,
+    uploaded_by_name: doc.uploaded_by_name,
+    created_at: doc.created_at,
+    deleted_at: doc.deleted_at,
+    deleted_by: doc.deleted_by,
+    retention_until: doc.retention_until,
+    can_access: access.canAccess,
+    access_denied_reason: access.reason,
+    last_reminded_at: doc.last_reminded_at,
+  };
 }
 
 // In-memory stores for HR-03 Employment Management fallback
@@ -9325,14 +10237,50 @@ export async function handleMockDownload(rawPath: string, fallbackFilename: stri
     const emp = employeesStore.find((e) => e.id === docDlMatch[1]);
     if (!emp) throw new ApiError(404, 'NOT_FOUND', 'Employee not found');
     if (!isEmployeeInScope(emp, authed, scope)) throw new ApiError(403, 'FORBIDDEN', 'Forbidden');
-    const doc = documentsStore.find((d) => d.id === docDlMatch[2] && d.employee_id === emp.id);
+    const doc = documentsStore.find((d) => d.id === docDlMatch[2] && d.employee_id === emp.id && !d.deleted_at);
     if (!doc) throw new ApiError(404, 'NOT_FOUND', 'Document not found');
+    if (doc.classification === 'TERBATAS' || doc.classification === 'RAHASIA') {
+      pushAudit(authed, 'DOWNLOAD_SENSITIVE_DOCUMENT', 'documents', 'employee_document', doc.id, null, {
+        title: doc.title,
+        classification: doc.classification,
+      });
+    }
     const blob =
       doc.blob ??
       new Blob(
         [`Demo HRIS Document\nTitle: ${doc.title}\nEmployee: ${emp.full_name} (${emp.employee_number})\n`],
         { type: 'text/plain;charset=utf-8' }
       );
+    triggerBrowserDownload(blob, doc.file_name || fallbackFilename);
+    return;
+  }
+
+  // TODO: hapus fallback setelah HRS-83 selesai — download dokumen repositori HR-04 + audit log BL-04-03
+  const managedDocDlMatch = pathname.match(/^\/documents\/([^/]+)\/download$/);
+  if (managedDocDlMatch) {
+    requirePermission(authed, 'employee_document.read');
+    const doc = managedDocumentsStore.find((d) => d.id === managedDocDlMatch[1] && !d.deleted_at);
+    if (!doc) throw new ApiError(404, 'NOT_FOUND', 'Dokumen tidak ditemukan.');
+    const hydrated = hydrateManagedDocument(doc, authed);
+    if (!hydrated.can_access) {
+      pushAudit(authed, 'DOWNLOAD_DENIED_DOCUMENT', 'documents', 'document', doc.id, null, {
+        classification: doc.classification,
+      });
+      throw new ApiError(403, 'DOCUMENT_ACCESS_DENIED', hydrated.access_denied_reason ?? 'Akses unduh ditolak.');
+    }
+    if (doc.classification === 'TERBATAS' || doc.classification === 'RAHASIA') {
+      pushAudit(authed, 'DOWNLOAD_SENSITIVE_DOCUMENT', 'documents', 'document', doc.id, null, {
+        title: doc.title,
+        classification: doc.classification,
+        employee_id: doc.employee_id,
+      });
+    }
+    const blob = new Blob(
+      [
+        `HRIS Document Export\nTitle: ${doc.title}\nClassification: ${doc.classification}\nEmployee: ${hydrated.employee_name} (${hydrated.employee_number})\nVerified MIME: ${doc.verified_mime_type}\n`,
+      ],
+      { type: 'text/plain;charset=utf-8' }
+    );
     triggerBrowserDownload(blob, doc.file_name || fallbackFilename);
     return;
   }

@@ -1046,3 +1046,116 @@ export interface DecisionLetterFormatConfig {
   updated_at: string;
   updated_by: string;
 }
+
+// HR-04 — Document Management
+export type DocumentClassification = 'UMUM' | 'TERBATAS' | 'RAHASIA';
+export type DocumentScanStatus = 'PENDING' | 'CLEAN' | 'REJECTED';
+export type LetterTemplateCategory = 'SK' | 'CONTRACT' | 'CERTIFICATE' | 'WARNING' | 'OTHER';
+
+export interface DocumentCategoryItem {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  default_classification: DocumentClassification;
+  retention_years: number;
+  requires_expiry: boolean;
+  allowed_mime_types: string[];
+  is_active: boolean;
+  document_count: number;
+  updated_at: string;
+}
+
+export interface ManagedDocumentItem {
+  id: string;
+  employee_id: string;
+  employee_number: string;
+  employee_name: string;
+  department_name: string;
+  category_id: string;
+  category_code: string;
+  category_name: string;
+  title: string;
+  file_name: string;
+  mime_type: string;
+  verified_mime_type: string;
+  file_size_bytes: number;
+  classification: DocumentClassification;
+  allowed_roles: string[];
+  scan_status: DocumentScanStatus;
+  scan_message: string | null;
+  issue_date: string | null;
+  expiry_date: string | null;
+  days_until_expiry: number | null;
+  uploaded_by: string;
+  uploaded_by_name: string;
+  created_at: string;
+  deleted_at: string | null;
+  deleted_by: string | null;
+  retention_until: string | null;
+  can_access: boolean;
+  access_denied_reason: string | null;
+  last_reminded_at: string | null;
+}
+
+export interface DocumentOpenResponse {
+  document: ManagedDocumentItem;
+  preview_text: string;
+  audit_logged: boolean;
+  audit_log_id: string | null;
+}
+
+export interface LetterTemplateVersionItem {
+  version: number;
+  body_template: string;
+  placeholders: string[];
+  change_note: string;
+  created_by: string;
+  created_at: string;
+}
+
+export interface LetterTemplateItem {
+  id: string;
+  code: string;
+  name: string;
+  category: LetterTemplateCategory;
+  description: string;
+  current_version: number;
+  body_template: string;
+  placeholders: string[];
+  is_active: boolean;
+  updated_by: string;
+  updated_at: string;
+  versions: LetterTemplateVersionItem[];
+}
+
+export interface GeneratedLetterItem {
+  id: string;
+  letter_number: string;
+  title: string;
+  template_id: string;
+  template_code: string;
+  template_name: string;
+  template_version: number;
+  employee_id: string;
+  employee_number: string;
+  employee_name: string;
+  department_name: string;
+  position_name: string;
+  issued_date: string;
+  effective_date: string | null;
+  classification: DocumentClassification;
+  rendered_content: string;
+  data_snapshot: Record<string, string>;
+  created_by: string;
+  created_at: string;
+}
+
+export interface ExpiringDocumentsSummary {
+  total_tracked: number;
+  expired_count: number;
+  within_30_days: number;
+  within_60_days: number;
+  within_90_days: number;
+  items: ManagedDocumentItem[];
+}
