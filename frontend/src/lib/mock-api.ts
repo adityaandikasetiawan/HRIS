@@ -28,10 +28,18 @@ import type {
   DsarRequestType,
   DsarStatus,
   EmployeeAddressDto,
+  EmployeeBankAccountDto,
+  EmployeeChangeRequestItem,
+  EmployeeChangeRequestStatus,
   EmployeeContactDto,
   EmployeeDetail,
   EmployeeDocumentItem,
+  EmployeeFamilyMemberDto,
+  EmployeeHistoryApplyStatus,
   EmployeeHistoryItem,
+  EmployeeImportApplyResult,
+  EmployeeImportRowValidation,
+  EmployeeImportValidationResult,
   EmployeeListItem,
   EmploymentStatus,
   EmploymentType,
@@ -58,6 +66,7 @@ import type {
   PermissionItem,
   PositionItem,
   RecruitmentApplicantItem,
+  SensitiveEmployeeField,
   RecruitmentCandidateStage,
   RecruitmentJobStatus,
   RecruitmentOverview,
@@ -133,6 +142,13 @@ interface MockEmployeeRecord {
   contract_start_date: string | null;
   contract_end_date: string | null;
   probation_end_date: string | null;
+  nik?: string | null;
+  npwp?: string | null;
+  bpjs_kesehatan_number?: string | null;
+  bpjs_ketenagakerjaan_number?: string | null;
+  dependents_count?: number;
+  family_members?: EmployeeFamilyMemberDto[];
+  bank_account?: EmployeeBankAccountDto | null;
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -1397,6 +1413,7 @@ interface MockHistoryRecord {
   employee_id: string;
   change_type: string;
   effective_date: string;
+  apply_status?: EmployeeHistoryApplyStatus;
   previous_values: Record<string, unknown>;
   new_values: Record<string, unknown>;
   branch_id: string | null;
@@ -3381,7 +3398,74 @@ function hydrateEmployeeListItem(e: MockEmployeeRecord): EmployeeListItem {
   };
 }
 
+function deriveEmployeeNik(empNo: string): string {
+  const digits = empNo.replace(/\D/g, '').padStart(4, '0').slice(-4);
+  return `317101010190${digits}`;
+}
+
+function getEffectiveNik(e: MockEmployeeRecord): string | null {
+  if (e.nik !== undefined) return e.nik;
+  return deriveEmployeeNik(e.employee_number);
+}
+
+const SENSITIVE_FIELD_LABELS: Record<SensitiveEmployeeField, string> = {
+  nik: 'NIK (KTP)',
+  npwp: 'NPWP',
+  bank_account: 'Rekening Bank',
+  marital_status: 'Status Perkawinan',
+  dependents_count: 'Jumlah Tanggungan',
+  residential_address: 'Alamat Domisili',
+};
+
+// TODO: hapus fallback setelah HRS-77 selesai
+const employeeChangeRequestsStore: EmployeeChangeRequestItem[] = [
+  {
+    id: '91000000-0000-4000-8000-000000000001',
+    employee_id: EMP_IDS.DIMAS,
+    employee_number: 'EMP-0006',
+    employee_name: 'Dimas Pratama',
+    field_name: 'bank_account',
+    field_label: 'Rekening Bank',
+    old_value: 'BCA · 1230004567 · Dimas Pratama',
+    new_value: 'Mandiri · 1300099887766 · Dimas Pratama',
+    effective_date: '2026-12-25',
+    apply_status: 'PENDING_APPROVAL',
+    status: 'PENDING',
+    reason: 'Penggantian rekening payroll utama ke Bank Mandiri',
+    requested_by: USER_IDS.EMP,
+    requested_by_name: 'Dimas Pratama',
+    reviewed_by: null,
+    reviewed_by_name: null,
+    reviewed_at: null,
+    review_notes: null,
+    created_at: '2026-12-22T09:15:00Z',
+  },
+  {
+    id: '91000000-0000-4000-8000-000000000002',
+    employee_id: EMP_IDS.DIMAS,
+    employee_number: 'EMP-0006',
+    employee_name: 'Dimas Pratama',
+    field_name: 'marital_status',
+    field_label: 'Status Perkawinan',
+    old_value: 'SINGLE',
+    new_value: 'MARRIED',
+    effective_date: '2027-01-01',
+    apply_status: 'SCHEDULED',
+    status: 'APPROVED',
+    reason: 'Pembaruan status PTKP pasca pernikahan',
+    requested_by: USER_IDS.EMP,
+    requested_by_name: 'Dimas Pratama',
+    reviewed_by: USER_IDS.HR_MGR,
+    reviewed_by_name: 'Siti Rahmawati',
+    reviewed_at: '2026-12-21T11:00:00Z',
+    review_notes: 'Disetujui sesuai akta nikah; berlaku efektif awal tahun pajak.',
+    created_at: '2026-12-20T14:20:00Z',
+  },
+];
+
 function hydrateEmployeeDetail(e: MockEmployeeRecord): EmployeeDetail {
+  const defaultNik = getEffectiveNik(e);
+  const digits = e.employee_number.replace(/\D/g, '').padStart(4, '0').slice(-4);
   return {
     ...hydrateEmployeeListItem(e),
     gender: e.gender,
@@ -3394,6 +3478,25 @@ function hydrateEmployeeDetail(e: MockEmployeeRecord): EmployeeDetail {
     contract_start_date: e.contract_start_date,
     contract_end_date: e.contract_end_date,
     probation_end_date: e.probation_end_date,
+    nik: defaultNik,
+    npwp: e.npwp !== undefined ? e.npwp : `09.254.294.3-001.${digits.slice(-3)}`,
+    bpjs_kesehatan_number:
+      e.bpjs_kesehatan_number !== undefined ? e.bpjs_kesehatan_number : `000123456${digits}`,
+    bpjs_ketenagakerjaan_number:
+      e.bpjs_ketenagakerjaan_number !== undefined
+        ? e.bpjs_ketenagakerjaan_number
+        : `21009876${digits}`,
+    dependents_count: e.dependents_count ?? (e.family_members?.filter((f) => f.is_dependent).length ?? 0),
+    family_members: e.family_members ?? [],
+    bank_account:
+      e.bank_account !== undefined
+        ? e.bank_account
+        : {
+            bank_name: 'BCA',
+            account_number: `123000${digits}`,
+            account_holder_name: e.full_name,
+            branch_name: 'KCU Jakarta Sudirman',
+          },
     addresses: e.addresses,
     contacts: e.contacts,
     contracts: e.contracts,
@@ -3411,6 +3514,7 @@ function hydrateHistory(h: MockHistoryRecord): EmployeeHistoryItem {
 
   return {
     ...h,
+    apply_status: h.apply_status ?? (h.effective_date > todayIso() ? 'SCHEDULED' : 'APPLIED'),
     branch_name: branch?.branch_name ?? null,
     department_name: dept?.department_name ?? null,
     division_name: div?.division_name ?? null,
@@ -4456,6 +4560,24 @@ export async function handleMockRequest<T>(
     if (employeesStore.some((e) => e.employee_number.toUpperCase() === empNo)) {
       throw new ApiError(409, 'DUPLICATE_RESOURCE', 'Employee number already exists');
     }
+    const nikVal = typeof p.nik === 'string' ? p.nik.trim() : '';
+    if (nikVal) {
+      const existingByNik = employeesStore.find((e) => getEffectiveNik(e) === nikVal);
+      if (existingByNik) {
+        throw new ApiError(
+          409,
+          'DUPLICATE_NIK',
+          `NIK ${nikVal} sudah terdaftar pada ${existingByNik.full_name} (${existingByNik.employee_number}).`,
+          {
+            existing_employee: {
+              id: existingByNik.id,
+              employee_number: existingByNik.employee_number,
+              full_name: existingByNik.full_name,
+            },
+          }
+        );
+      }
+    }
     if (p.division_id) {
       const div = divisionsStore.find((d) => d.id === p.division_id);
       if (div && div.department_id !== p.department_id) {
@@ -4490,6 +4612,13 @@ export async function handleMockRequest<T>(
       contract_start_date: (p.contract_start_date as string | null) || null,
       contract_end_date: (p.contract_end_date as string | null) || null,
       probation_end_date: (p.probation_end_date as string | null) || null,
+      nik: nikVal || null,
+      npwp: (p.npwp as string | null) || null,
+      bpjs_kesehatan_number: (p.bpjs_kesehatan_number as string | null) || null,
+      bpjs_ketenagakerjaan_number: (p.bpjs_ketenagakerjaan_number as string | null) || null,
+      dependents_count: typeof p.dependents_count === 'number' ? p.dependents_count : 0,
+      family_members: Array.isArray(p.family_members) ? (p.family_members as EmployeeFamilyMemberDto[]) : [],
+      bank_account: (p.bank_account as EmployeeBankAccountDto | null) ?? null,
       is_active: true,
       created_at: nowIso(),
       updated_at: nowIso(),
@@ -4756,6 +4885,341 @@ export async function handleMockRequest<T>(
     return { success: true, data: hydrateEmployeeDetail(emp) as T };
   }
 
+  // TODO: hapus fallback setelah HRS-77 selesai
+  if (pathname === '/employees/change-requests' && m === 'GET') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'employee.read');
+    const statusFilter = sp.get('status') as EmployeeChangeRequestStatus | null;
+    const empFilter = sp.get('employee_id');
+    const q = (sp.get('search') ?? '').trim().toLowerCase();
+
+    let list = employeeChangeRequestsStore.filter((item) => {
+      const emp = employeesStore.find((e) => e.id === item.employee_id);
+      if (!emp) return scope === 'ALL';
+      return isEmployeeInScope(emp, authed, scope);
+    });
+    if (statusFilter) list = list.filter((i) => i.status === statusFilter);
+    if (empFilter) list = list.filter((i) => i.employee_id === empFilter);
+    if (q) {
+      list = list.filter(
+        (i) =>
+          i.employee_name.toLowerCase().includes(q) ||
+          i.employee_number.toLowerCase().includes(q) ||
+          i.field_label.toLowerCase().includes(q) ||
+          i.reason.toLowerCase().includes(q)
+      );
+    }
+    list = [...list].sort((a, b) => b.created_at.localeCompare(a.created_at));
+    return { success: true, data: list as T };
+  }
+
+  // TODO: hapus fallback setelah HRS-77 selesai
+  if (pathname === '/employees/change-requests' && m === 'POST') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'employee.read');
+    const p = body as {
+      employee_id: string;
+      field_name: SensitiveEmployeeField;
+      new_value: string;
+      effective_date?: string;
+      reason: string;
+    };
+    const emp = employeesStore.find((e) => e.id === p.employee_id);
+    if (!emp) throw new ApiError(404, 'NOT_FOUND', 'Employee not found');
+    if (!isEmployeeInScope(emp, authed, scope)) {
+      throw new ApiError(403, 'FORBIDDEN', 'You do not have access to this employee record');
+    }
+    const newVal = String(p.new_value ?? '').trim();
+    const reason = String(p.reason ?? '').trim();
+    if (!newVal || !reason) {
+      throw new ApiError(422, 'VALIDATION_ERROR', 'Nilai baru dan alasan perubahan wajib diisi');
+    }
+    if (p.field_name === 'nik') {
+      const dup = employeesStore.find((e) => e.id !== emp.id && getEffectiveNik(e) === newVal);
+      if (dup) {
+        throw new ApiError(
+          409,
+          'DUPLICATE_NIK',
+          `NIK ${newVal} sudah terdaftar pada ${dup.full_name} (${dup.employee_number}).`,
+          {
+            existing_employee: {
+              id: dup.id,
+              employee_number: dup.employee_number,
+              full_name: dup.full_name,
+            },
+          }
+        );
+      }
+    }
+
+    const detail = hydrateEmployeeDetail(emp);
+    const oldValMap: Record<SensitiveEmployeeField, string> = {
+      nik: detail.nik ?? '-',
+      npwp: detail.npwp ?? '-',
+      bank_account: detail.bank_account
+        ? `${detail.bank_account.bank_name} · ${detail.bank_account.account_number} · ${detail.bank_account.account_holder_name}`
+        : '-',
+      marital_status: detail.marital_status ?? '-',
+      dependents_count: String(detail.dependents_count ?? 0),
+      residential_address: detail.addresses[0]?.street_address ?? '-',
+    };
+
+    const created: EmployeeChangeRequestItem = {
+      id: makeUuid('91000000'),
+      employee_id: emp.id,
+      employee_number: emp.employee_number,
+      employee_name: emp.full_name,
+      field_name: p.field_name,
+      field_label: SENSITIVE_FIELD_LABELS[p.field_name] ?? p.field_name,
+      old_value: oldValMap[p.field_name] ?? '-',
+      new_value: newVal,
+      effective_date: p.effective_date || todayIso(),
+      apply_status: 'PENDING_APPROVAL',
+      status: 'PENDING',
+      reason,
+      requested_by: authed.id,
+      requested_by_name: authed.full_name,
+      reviewed_by: null,
+      reviewed_by_name: null,
+      reviewed_at: null,
+      review_notes: null,
+      created_at: nowIso(),
+    };
+    employeeChangeRequestsStore.unshift(created);
+    pushAudit(authed, 'REQUEST_SENSITIVE_DATA_CHANGE', 'employees', 'employee_change_request', created.id, { [p.field_name]: created.old_value }, { [p.field_name]: newVal });
+    return { success: true, data: created as T };
+  }
+
+  // TODO: hapus fallback setelah HRS-77 selesai
+  const changeReqDecisionMatch = pathname.match(/^\/employees\/change-requests\/([^/]+)\/decision$/);
+  if (changeReqDecisionMatch && m === 'PATCH') {
+    const authed = requireAuth();
+    requirePermission(authed, 'employee.update');
+    const reqItem = employeeChangeRequestsStore.find((r) => r.id === changeReqDecisionMatch[1]);
+    if (!reqItem) throw new ApiError(404, 'NOT_FOUND', 'Change request not found');
+    if (reqItem.status !== 'PENDING') {
+      throw new ApiError(422, 'ALREADY_PROCESSED', 'Change request has already been processed');
+    }
+    const p = body as { decision: 'APPROVED' | 'REJECTED'; review_notes?: string };
+    reqItem.status = p.decision;
+    reqItem.reviewed_by = authed.id;
+    reqItem.reviewed_by_name = authed.full_name;
+    reqItem.reviewed_at = nowIso();
+    reqItem.review_notes = p.review_notes?.trim() || null;
+
+    const isFuture = reqItem.effective_date > todayIso();
+    reqItem.apply_status = p.decision === 'REJECTED' ? 'REJECTED' : isFuture ? 'SCHEDULED' : 'APPLIED';
+
+    if (p.decision === 'APPROVED') {
+      const emp = employeesStore.find((e) => e.id === reqItem.employee_id);
+      if (emp) {
+        if (!isFuture) {
+          if (reqItem.field_name === 'nik') emp.nik = reqItem.new_value;
+          if (reqItem.field_name === 'npwp') emp.npwp = reqItem.new_value;
+          if (reqItem.field_name === 'marital_status') emp.marital_status = reqItem.new_value as MaritalStatus;
+          if (reqItem.field_name === 'dependents_count') emp.dependents_count = Number(reqItem.new_value) || 0;
+          if (reqItem.field_name === 'residential_address') {
+            emp.addresses = [
+              {
+                address_type: 'RESIDENTIAL',
+                street_address: reqItem.new_value,
+                is_primary: true,
+              },
+            ];
+          }
+          if (reqItem.field_name === 'bank_account') {
+            const parts = reqItem.new_value.split('·').map((s) => s.trim());
+            emp.bank_account = {
+              bank_name: parts[0] || 'Bank',
+              account_number: parts[1] || reqItem.new_value,
+              account_holder_name: parts[2] || emp.full_name,
+            };
+          }
+          emp.updated_at = nowIso();
+        }
+        historiesStore.unshift({
+          id: makeUuid('90000000'),
+          employee_id: emp.id,
+          change_type: 'SENSITIVE_DATA_CHANGE',
+          effective_date: reqItem.effective_date,
+          apply_status: isFuture ? 'SCHEDULED' : 'APPLIED',
+          previous_values: { [reqItem.field_name]: reqItem.old_value },
+          new_values: { [reqItem.field_name]: reqItem.new_value },
+          branch_id: emp.branch_id,
+          department_id: emp.department_id,
+          division_id: emp.division_id,
+          position_id: emp.position_id,
+          job_level_id: emp.job_level_id,
+          direct_manager_id: emp.direct_manager_id,
+          employment_type: emp.employment_type,
+          employment_status: emp.employment_status,
+          reason: `${reqItem.reason}${reqItem.review_notes ? ` (HR: ${reqItem.review_notes})` : ''}`,
+          changed_by: authed.id,
+          created_at: nowIso(),
+        });
+      }
+    }
+    pushAudit(authed, `SENSITIVE_CHANGE_${p.decision}`, 'employees', 'employee_change_request', reqItem.id, { status: 'PENDING' }, { status: p.decision, apply_status: reqItem.apply_status });
+    return { success: true, data: reqItem as T };
+  }
+
+  // TODO: hapus fallback setelah HRS-77 selesai
+  if (pathname === '/employees/import/validate' && m === 'POST') {
+    const authed = requireAuth();
+    requirePermission(authed, 'employee.create');
+    const p = body as { rows: Array<Record<string, string>> };
+    const inputRows = Array.isArray(p.rows) ? p.rows : [];
+    const seenEmpNo = new Set<string>();
+    const seenNik = new Set<string>();
+
+    const validated: EmployeeImportRowValidation[] = inputRows.map((row, idx) => {
+      const empNo = String(row.employee_number ?? '').trim().toUpperCase();
+      const fullName = String(row.full_name ?? '').trim();
+      const nik = String(row.nik ?? '').trim();
+      const email = String(row.company_email ?? '').trim();
+      const branchCode = String(row.branch_code ?? '').trim().toUpperCase();
+      const deptCode = String(row.department_code ?? '').trim().toUpperCase();
+      const posCode = String(row.position_code ?? '').trim().toUpperCase();
+      const joinDate = String(row.join_date ?? '').trim();
+      const empType = String(row.employment_type ?? 'PERMANENT').trim().toUpperCase();
+
+      const errs: string[] = [];
+      if (!empNo) errs.push('Employee number wajib diisi');
+      else if (
+        employeesStore.some((e) => e.employee_number.toUpperCase() === empNo) ||
+        seenEmpNo.has(empNo)
+      ) {
+        errs.push(`Employee number ${empNo} sudah terdaftar/ganda`);
+      }
+      if (!fullName || fullName.length < 2) errs.push('Nama lengkap minimal 2 karakter');
+      if (nik) {
+        if (!/^\d{16}$/.test(nik)) errs.push('NIK harus terdiri dari 16 digit angka');
+        else if (
+          employeesStore.some((e) => getEffectiveNik(e) === nik) ||
+          seenNik.has(nik)
+        ) {
+          errs.push(`NIK ${nik} sudah terdaftar (BL-01-01)`);
+        }
+      }
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errs.push('Format email tidak valid');
+      if (!branchesStore.some((b) => b.branch_code.toUpperCase() === branchCode)) {
+        errs.push(`Kode cabang "${branchCode || '-'}" tidak ditemukan`);
+      }
+      if (!departmentsStore.some((d) => d.department_code.toUpperCase() === deptCode)) {
+        errs.push(`Kode departemen "${deptCode || '-'}" tidak ditemukan`);
+      }
+      if (!positionsStore.some((pos) => pos.position_code.toUpperCase() === posCode)) {
+        errs.push(`Kode jabatan "${posCode || '-'}" tidak ditemukan`);
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(joinDate)) errs.push('Tanggal bergabung harus format YYYY-MM-DD');
+
+      if (empNo) seenEmpNo.add(empNo);
+      if (nik) seenNik.add(nik);
+
+      return {
+        row_number: idx + 1,
+        employee_number: empNo,
+        full_name: fullName,
+        nik,
+        company_email: email,
+        branch_code: branchCode,
+        department_code: deptCode,
+        position_code: posCode,
+        join_date: joinDate,
+        employment_type: empType,
+        is_valid: errs.length === 0,
+        errors: errs,
+      };
+    });
+
+    const validRows = validated.filter((r) => r.is_valid).length;
+    const errorRows = validated.length - validRows;
+    const result: EmployeeImportValidationResult = {
+      total_rows: validated.length,
+      valid_rows: validRows,
+      error_rows: errorRows,
+      can_apply_all: validated.length > 0 && errorRows === 0,
+      rows: validated,
+    };
+    return { success: true, data: result as T };
+  }
+
+  // TODO: hapus fallback setelah HRS-77 selesai
+  if (pathname === '/employees/import/apply' && m === 'POST') {
+    const authed = requireAuth();
+    requirePermission(authed, 'employee.create');
+    const p = body as {
+      rows: EmployeeImportRowValidation[];
+      apply_valid_only?: boolean;
+    };
+    const rows = Array.isArray(p.rows) ? p.rows : [];
+    const errorRows = rows.filter((r) => !r.is_valid);
+    if (errorRows.length > 0 && !p.apply_valid_only) {
+      throw new ApiError(
+        422,
+        'IMPORT_HAS_ERRORS',
+        `Terdapat ${errorRows.length} baris tidak valid. Perbaiki kesalahan atau pilih opsi "Terapkan baris valid" (BL-01-04).`
+      );
+    }
+    const validRows = rows.filter((r) => r.is_valid);
+    const createdNumbers: string[] = [];
+    for (const r of validRows) {
+      const branch = branchesStore.find((b) => b.branch_code.toUpperCase() === r.branch_code);
+      const dept = departmentsStore.find((d) => d.department_code.toUpperCase() === r.department_code);
+      const pos = positionsStore.find((posItem) => posItem.position_code.toUpperCase() === r.position_code);
+      if (!branch || !dept || !pos) continue;
+      const newEmp: MockEmployeeRecord = {
+        id: makeUuid('80000000'),
+        user_id: null,
+        employee_number: r.employee_number,
+        full_name: r.full_name,
+        preferred_name: null,
+        gender: null,
+        place_of_birth: null,
+        date_of_birth: null,
+        marital_status: null,
+        nationality: 'Indonesia',
+        personal_email: null,
+        company_email: r.company_email || null,
+        phone_number: null,
+        photo_data_url: null,
+        join_date: r.join_date,
+        employment_type: (r.employment_type as EmploymentType) || 'PERMANENT',
+        employment_status: 'ACTIVE',
+        branch_id: branch.id,
+        department_id: dept.id,
+        division_id: null,
+        position_id: pos.id,
+        job_level_id: pos.job_level_id,
+        direct_manager_id: null,
+        contract_start_date: null,
+        contract_end_date: null,
+        probation_end_date: null,
+        nik: r.nik || null,
+        is_active: true,
+        created_at: nowIso(),
+        updated_at: nowIso(),
+        addresses: [],
+        contacts: [],
+        contracts: [],
+      };
+      employeesStore.unshift(newEmp);
+      createdNumbers.push(newEmp.employee_number);
+    }
+    pushAudit(authed, 'IMPORT_EMPLOYEES', 'employees', 'employee', null, null, {
+      imported_count: createdNumbers.length,
+      skipped_count: errorRows.length,
+      apply_valid_only: Boolean(p.apply_valid_only),
+    });
+    const res: EmployeeImportApplyResult = {
+      imported_count: createdNumbers.length,
+      skipped_count: errorRows.length,
+      apply_valid_only: Boolean(p.apply_valid_only),
+      created_employee_numbers: createdNumbers,
+    };
+    return { success: true, data: res as T };
+  }
+
   const empIdMatch = pathname.match(/^\/employees\/([^/]+)$/);
   if (empIdMatch) {
     const authed = requireAuth();
@@ -4779,6 +5243,24 @@ export async function handleMockRequest<T>(
       const empNo = String(p.employee_number ?? '').trim().toUpperCase();
       if (employeesStore.some((e) => e.id !== emp.id && e.employee_number.toUpperCase() === empNo)) {
         throw new ApiError(409, 'DUPLICATE_RESOURCE', 'Employee number already exists');
+      }
+      const nikVal = typeof p.nik === 'string' ? p.nik.trim() : '';
+      if (nikVal) {
+        const existingByNik = employeesStore.find((e) => e.id !== emp.id && getEffectiveNik(e) === nikVal);
+        if (existingByNik) {
+          throw new ApiError(
+            409,
+            'DUPLICATE_NIK',
+            `NIK ${nikVal} sudah terdaftar pada ${existingByNik.full_name} (${existingByNik.employee_number}).`,
+            {
+              existing_employee: {
+                id: existingByNik.id,
+                employee_number: existingByNik.employee_number,
+                full_name: existingByNik.full_name,
+              },
+            }
+          );
+        }
       }
       if (p.division_id) {
         const div = divisionsStore.find((d) => d.id === p.division_id);
@@ -4831,10 +5313,26 @@ export async function handleMockRequest<T>(
       emp.contract_start_date = (p.contract_start_date as string | null) || null;
       emp.contract_end_date = (p.contract_end_date as string | null) || null;
       emp.probation_end_date = (p.probation_end_date as string | null) || null;
+      if (p.nik !== undefined) emp.nik = (p.nik as string | null) || null;
+      if (p.npwp !== undefined) emp.npwp = (p.npwp as string | null) || null;
+      if (p.bpjs_kesehatan_number !== undefined) {
+        emp.bpjs_kesehatan_number = (p.bpjs_kesehatan_number as string | null) || null;
+      }
+      if (p.bpjs_ketenagakerjaan_number !== undefined) {
+        emp.bpjs_ketenagakerjaan_number = (p.bpjs_ketenagakerjaan_number as string | null) || null;
+      }
+      if (typeof p.dependents_count === 'number') emp.dependents_count = p.dependents_count;
+      if (Array.isArray(p.family_members)) {
+        emp.family_members = p.family_members as EmployeeFamilyMemberDto[];
+      }
+      if (p.bank_account !== undefined) {
+        emp.bank_account = (p.bank_account as EmployeeBankAccountDto | null) ?? null;
+      }
       if (p.residential_address) emp.addresses = [p.residential_address as EmployeeAddressDto];
       if (p.emergency_contact) emp.contacts = [p.emergency_contact as EmployeeContactDto];
       emp.updated_at = nowIso();
 
+      const effectiveDate = (p.effective_date as string | null) || todayIso();
       if (Object.keys(newVals).length > 0) {
         const changeType =
           'position_id' in newVals || 'job_level_id' in newVals
@@ -4849,7 +5347,8 @@ export async function handleMockRequest<T>(
           id: makeUuid('90000000'),
           employee_id: emp.id,
           change_type: changeType,
-          effective_date: (p.effective_date as string | null) || todayIso(),
+          effective_date: effectiveDate,
+          apply_status: effectiveDate > todayIso() ? 'SCHEDULED' : 'APPLIED',
           previous_values: prevVals,
           new_values: newVals,
           branch_id: emp.branch_id,
@@ -7713,7 +8212,16 @@ export async function handleMockDownload(rawPath: string, fallbackFilename: stri
     ];
     const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8' });
     triggerBrowserDownload(blob, 'employees.csv');
-    pushAudit(authed, 'EXPORT_EMPLOYEES', 'employees', 'employee', null, null, { exported_rows: rows.length });
+    pushAudit(authed, 'EXPORT_EMPLOYEES', 'employees', 'employee', null, null, {
+      exported_rows: rows.length,
+      filters: {
+        search: q || null,
+        branch_id: sp.get('branch_id') || null,
+        department_id: sp.get('department_id') || null,
+        employment_type: sp.get('employment_type') || null,
+        employment_status: sp.get('employment_status') || null,
+      },
+    });
     return;
   }
 

@@ -27,6 +27,10 @@ const EmployeeDetailPage = lazy(() => import('@/features/employees/EmployeeDetai
 const CreateEmployeePage = lazy(() => import('@/features/employees/CreateEmployeePage'));
 const EditEmployeePage = lazy(() => import('@/features/employees/EditEmployeePage'));
 const EmployeeHistoryPage = lazy(() => import('@/features/employees/EmployeeHistoryPage'));
+const EmployeeChangeRequestsPage = lazy(
+  () => import('@/features/employees/EmployeeChangeRequestsPage')
+);
+const EmployeeImportPage = lazy(() => import('@/features/employees/EmployeeImportPage'));
 const AttendancePage = lazy(() => import('@/features/attendance/AttendancePage'));
 const LeavePage = lazy(() => import('@/features/leave/LeavePage'));
 const OvertimePage = lazy(() => import('@/features/overtime/OvertimePage'));
@@ -153,6 +157,26 @@ export default function App() {
             <ProtectedRoute requiredPermission="employee.create">
               <LazyRoute>
                 <CreateEmployeePage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="employees/import"
+          element={
+            <ProtectedRoute requiredPermission="employee.create">
+              <LazyRoute>
+                <EmployeeImportPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="employees/change-requests"
+          element={
+            <ProtectedRoute requiredPermission="employee.read">
+              <LazyRoute>
+                <EmployeeChangeRequestsPage />
               </LazyRoute>
             </ProtectedRoute>
           }

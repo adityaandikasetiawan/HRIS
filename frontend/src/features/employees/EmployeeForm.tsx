@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Briefcase, MapPin, PhoneCall, User } from 'lucide-react';
+import { Briefcase, CalendarClock, CreditCard, MapPin, PhoneCall, ShieldCheck, User } from 'lucide-react';
 import { apiRequest } from '@/lib/api-client';
 import type {
   BranchItem,
@@ -34,6 +34,18 @@ export const employeeFormSchema = z
     personal_email: z.string().email('Invalid personal email').or(z.literal('')).optional(),
     company_email: z.string().email('Invalid company email').or(z.literal('')).optional(),
     phone_number: z.string().optional(),
+    nik: z
+      .string()
+      .refine((v) => !v || /^\d{16}$/.test(v.trim()), 'NIK must be exactly 16 numeric digits')
+      .optional(),
+    npwp: z.string().max(30).optional(),
+    bpjs_kesehatan_number: z.string().max(30).optional(),
+    bpjs_ketenagakerjaan_number: z.string().max(30).optional(),
+    dependents_count: z.coerce.number().int().min(0).max(20).optional(),
+    bank_name: z.string().max(80).optional(),
+    bank_account_number: z.string().max(40).optional(),
+    bank_account_holder: z.string().max(150).optional(),
+    bank_branch_name: z.string().max(100).optional(),
     join_date: z.string().min(1, 'Join date is required'),
     employment_type: z.string().min(1, 'Employment type is required'),
     employment_status: z.string().min(1, 'Employment status is required'),
@@ -77,6 +89,8 @@ export function toEmployeeApiPayload(values: EmployeeFormValues) {
   const hasContact =
     Boolean(values.emergency_contact_name?.trim()) &&
     Boolean(values.emergency_contact_phone?.trim());
+  const hasBank =
+    Boolean(values.bank_name?.trim()) && Boolean(values.bank_account_number?.trim());
 
   return {
     user_id: values.user_id || null,
@@ -91,6 +105,19 @@ export function toEmployeeApiPayload(values: EmployeeFormValues) {
     personal_email: values.personal_email?.trim() || null,
     company_email: values.company_email?.trim() || null,
     phone_number: values.phone_number?.trim() || null,
+    nik: values.nik?.trim() || null,
+    npwp: values.npwp?.trim() || null,
+    bpjs_kesehatan_number: values.bpjs_kesehatan_number?.trim() || null,
+    bpjs_ketenagakerjaan_number: values.bpjs_ketenagakerjaan_number?.trim() || null,
+    dependents_count: values.dependents_count ?? 0,
+    bank_account: hasBank
+      ? {
+          bank_name: values.bank_name!.trim(),
+          account_number: values.bank_account_number!.trim(),
+          account_holder_name: values.bank_account_holder?.trim() || values.full_name.trim(),
+          branch_name: values.bank_branch_name?.trim() || null,
+        }
+      : null,
     join_date: values.join_date,
     employment_type: values.employment_type,
     employment_status: values.employment_status,
@@ -170,6 +197,15 @@ export function EmployeeForm({
       personal_email: initialData?.personal_email ?? '',
       company_email: initialData?.company_email ?? '',
       phone_number: initialData?.phone_number ?? '',
+      nik: initialData?.nik ?? '',
+      npwp: initialData?.npwp ?? '',
+      bpjs_kesehatan_number: initialData?.bpjs_kesehatan_number ?? '',
+      bpjs_ketenagakerjaan_number: initialData?.bpjs_ketenagakerjaan_number ?? '',
+      dependents_count: initialData?.dependents_count ?? 0,
+      bank_name: initialData?.bank_account?.bank_name ?? '',
+      bank_account_number: initialData?.bank_account?.account_number ?? '',
+      bank_account_holder: initialData?.bank_account?.account_holder_name ?? '',
+      bank_branch_name: initialData?.bank_account?.branch_name ?? '',
       join_date: initialData?.join_date ?? new Date().toISOString().slice(0, 10),
       employment_type: initialData?.employment_type ?? '',
       employment_status: initialData?.employment_status ?? '',
@@ -197,6 +233,10 @@ export function EmployeeForm({
 
   const selectedDeptId = watch('department_id');
   const selectedPositionId = watch('position_id');
+  const selectedEffectiveDate = watch('effective_date');
+  const isFutureEffectiveDate = Boolean(
+    selectedEffectiveDate && selectedEffectiveDate > new Date().toISOString().slice(0, 10)
+  );
 
   const branchesQuery = useQuery({
     queryKey: ['branches', 'form-lookup'],
@@ -587,8 +627,79 @@ export function EmployeeForm({
               {...register('change_reason')}
             />
           </FormField>
+
+          {isFutureEffectiveDate ? (
+            <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs text-amber-900 sm:col-span-2 lg:col-span-3">
+              <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+              <p>
+                <strong>Perubahan Terjadwal (BL-01-03):</strong> Tanggal efektif{' '}
+                <span className="font-mono font-semibold">{selectedEffectiveDate}</span> berada di
+                masa depan. Perubahan akan dijadwalkan dan diterapkan otomatis oleh job harian.
+              </p>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
+                <ShieldCheck className="h-4 w-4" />
+              </div>
+              <CardTitle>Statutory Identity & BPJS (Encrypted)</CardTitle>
+            </div>
+          </CardHeader>
+          <CardContent className="grid gap-3 sm:grid-cols-2">
+            <FormField
+              label="NIK (16-digit KTP)"
+              htmlFor="nik"
+              error={errors.nik?.message}
+              hint="Unique per tenant (BL-01-01)."
+            >
+              <Input id="nik" placeholder="3171010101900001" maxLength={16} {...register('nik')} />
+            </FormField>
+            <FormField label="NPWP" htmlFor="npwp" error={errors.npwp?.message}>
+              <Input id="npwp" placeholder="09.254.294.3-001.000" {...register('npwp')} />
+            </FormField>
+            <FormField label="BPJS Kesehatan" htmlFor="bpjs_kesehatan_number">
+              <Input id="bpjs_kesehatan_number" placeholder="0001234567890" {...register('bpjs_kesehatan_number')} />
+            </FormField>
+            <FormField label="BPJS Ketenagakerjaan" htmlFor="bpjs_ketenagakerjaan_number">
+              <Input id="bpjs_ketenagakerjaan_number" placeholder="210098765432" {...register('bpjs_ketenagakerjaan_number')} />
+            </FormField>
+            <FormField label="Number of Dependents (Tanggungan)" htmlFor="dependents_count" error={errors.dependents_count?.message}>
+              <Input id="dependents_count" type="number" min={0} max={20} {...register('dependents_count')} />
+            </FormField>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
+                <CreditCard className="h-4 w-4" />
+              </div>
+              <CardTitle>Payroll Bank Account</CardTitle>
+            </div>
+          </CardHeader>
+          <CardContent className="grid gap-3 sm:grid-cols-2">
+            <FormField label="Bank Name" htmlFor="bank_name">
+              <Input id="bank_name" placeholder="BCA, Mandiri, BNI..." {...register('bank_name')} />
+            </FormField>
+            <FormField label="Account Number" htmlFor="bank_account_number">
+              <Input id="bank_account_number" placeholder="1230004567" {...register('bank_account_number')} />
+            </FormField>
+            <FormField label="Account Holder Name" htmlFor="bank_account_holder">
+              <Input id="bank_account_holder" placeholder="Matches legal name" {...register('bank_account_holder')} />
+            </FormField>
+            <FormField label="Bank Branch" htmlFor="bank_branch_name">
+              <Input id="bank_branch_name" placeholder="KCU Jakarta Sudirman" {...register('bank_branch_name')} />
+            </FormField>
+          </CardContent>
+        </Card>
+      </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>

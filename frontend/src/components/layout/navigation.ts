@@ -28,6 +28,7 @@ import {
   UserCog,
   UserPlus,
   Users,
+  Upload,
   Wallet,
   Workflow,
 } from 'lucide-react';
@@ -119,6 +120,19 @@ export const SIDEBAR_NAVIGATION: NavItemConfig[] = [
         icon: Users,
         permission: 'employee.read',
         hideForOwnScope: true,
+      },
+      {
+        label: 'Data Change Approvals',
+        to: '/employees/change-requests',
+        icon: ClipboardCheck,
+        permission: 'employee.read',
+        hideForOwnScope: true,
+      },
+      {
+        label: 'Import Employees',
+        to: '/employees/import',
+        icon: Upload,
+        permission: 'employee.create',
       },
       {
         label: 'Attendance',

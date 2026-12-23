@@ -1,10 +1,20 @@
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, CalendarClock } from 'lucide-react';
 import { apiRequest } from '@/lib/api-client';
 import { cn, formatDateDMY, formatDateTimeDMY } from '@/lib/utils';
 import type { EmployeeDetail, EmployeeHistoryItem } from '@/types/api';
-import { EmptyState, ErrorState, LoadingState, PageHeader, StatusBadge } from '@/components/shared';
+import {
+  EmptyState,
+  ErrorState,
+  FilterPanel,
+  LoadingState,
+  PageHeader,
+  SearchableSelect,
+  SegmentedFilter,
+  StatusBadge,
+} from '@/components/shared';
 import { UserAvatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -12,6 +22,8 @@ import { Card, CardContent } from '@/components/ui/card';
 
 export function EmployeeHistoryPage() {
   const { id } = useParams<{ id: string }>();
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'APPLIED' | 'SCHEDULED'>('ALL');
+  const [changeTypeFilter, setChangeTypeFilter] = useState('');
 
   const employeeQuery = useQuery({
     queryKey: ['employees', id],
@@ -42,13 +54,25 @@ export function EmployeeHistoryPage() {
   }
 
   const emp = employeeQuery.data;
-  const items = historyQuery.data ?? [];
+  const allItems = historyQuery.data ?? [];
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const resolvedItems = allItems.map((item) => ({
+    ...item,
+    resolvedApplyStatus:
+      item.apply_status ?? (item.effective_date > todayStr ? ('SCHEDULED' as const) : ('APPLIED' as const)),
+  }));
+  const changeTypes = Array.from(new Set(allItems.map((i) => i.change_type)));
+  const items = resolvedItems.filter((item) => {
+    if (statusFilter !== 'ALL' && item.resolvedApplyStatus !== statusFilter) return false;
+    if (changeTypeFilter && item.change_type !== changeTypeFilter) return false;
+    return true;
+  });
 
   return (
     <div className="space-y-6">
       <PageHeader
         title={`Employment History — ${emp?.full_name ?? ''}`}
-        description={`Effective-dated organizational and employment audit trail (${emp?.employee_number ?? ''}).`}
+        description={`Effective-dated organizational, employment, and sensitive data audit trail (${emp?.employee_number ?? ''}).`}
         actions={
           <Button variant="outline" asChild>
             <Link to={`/employees/${id}`}>
@@ -59,6 +83,43 @@ export function EmployeeHistoryPage() {
         }
       />
 
+      <FilterPanel
+        hasActiveFilters={statusFilter !== 'ALL' || Boolean(changeTypeFilter)}
+        onReset={() => {
+          setStatusFilter('ALL');
+          setChangeTypeFilter('');
+        }}
+      >
+        <SegmentedFilter
+          value={statusFilter}
+          onChange={(v) => setStatusFilter(v as 'ALL' | 'APPLIED' | 'SCHEDULED')}
+          options={[
+            { value: 'ALL', label: `All (${resolvedItems.length})` },
+            {
+              value: 'APPLIED',
+              label: `Applied (${resolvedItems.filter((i) => i.resolvedApplyStatus === 'APPLIED').length})`,
+            },
+            {
+              value: 'SCHEDULED',
+              label: `Scheduled (${resolvedItems.filter((i) => i.resolvedApplyStatus === 'SCHEDULED').length})`,
+            },
+          ]}
+        />
+        <SearchableSelect
+          ariaLabel="Filter by change type"
+          value={changeTypeFilter}
+          onChange={setChangeTypeFilter}
+          placeholder="All Change Types"
+          searchPlaceholder="Search type..."
+          allowClear
+          className="min-w-[200px]"
+          options={changeTypes.map((ct) => ({
+            value: ct,
+            label: ct.replace(/_/g, ' '),
+          }))}
+        />
+      </FilterPanel>
+
       {items.length === 0 ? (
         <EmptyState title="No history entries recorded" />
       ) : (
@@ -66,6 +127,7 @@ export function EmployeeHistoryPage() {
           {items.map((item, idx) => {
             const changedKeys = Object.keys(item.new_values ?? {});
             const isLatest = idx === 0;
+            const isScheduled = item.resolvedApplyStatus === 'SCHEDULED';
             return (
               <div key={item.id} className="relative">
                 {/* Timeline node */}
@@ -73,9 +135,11 @@ export function EmployeeHistoryPage() {
                   aria-hidden="true"
                   className={cn(
                     'absolute -left-8 top-5 flex h-7 w-7 items-center justify-center rounded-full shadow-sm',
-                    isLatest
-                      ? 'bg-indigo-600 text-white ring-4 ring-indigo-100'
-                      : 'bg-white text-indigo-600 ring-2 ring-indigo-200'
+                    isScheduled
+                      ? 'bg-amber-500 text-white ring-4 ring-amber-100'
+                      : isLatest
+                        ? 'bg-indigo-600 text-white ring-4 ring-indigo-100'
+                        : 'bg-white text-indigo-600 ring-2 ring-indigo-200'
                   )}
                 >
                   <CalendarClock className="h-3.5 w-3.5" />
@@ -87,6 +151,9 @@ export function EmployeeHistoryPage() {
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge variant={isLatest ? 'info' : 'secondary'}>
                           {item.change_type.replace(/_/g, ' ')}
+                        </Badge>
+                        <Badge variant={isScheduled ? 'warning' : 'success'}>
+                          {isScheduled ? 'Scheduled (BL-01-03)' : 'Applied'}
                         </Badge>
                         <span className="font-display text-sm font-semibold text-slate-900 tabular-nums">
                           Effective {formatDateDMY(item.effective_date)}

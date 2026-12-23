@@ -243,6 +243,22 @@ export interface EmploymentContractDto {
   created_at: string;
 }
 
+export interface EmployeeFamilyMemberDto {
+  id?: string;
+  full_name: string;
+  relationship: 'SPOUSE' | 'CHILD' | 'PARENT' | 'SIBLING' | 'OTHER';
+  date_of_birth?: string | null;
+  is_dependent: boolean;
+  national_id?: string | null;
+}
+
+export interface EmployeeBankAccountDto {
+  bank_name: string;
+  account_number: string;
+  account_holder_name: string;
+  branch_name?: string | null;
+}
+
 export interface EmployeeDetail extends EmployeeListItem {
   gender: Gender | null;
   place_of_birth: string | null;
@@ -254,16 +270,26 @@ export interface EmployeeDetail extends EmployeeListItem {
   contract_start_date: string | null;
   contract_end_date: string | null;
   probation_end_date: string | null;
+  nik?: string | null;
+  npwp?: string | null;
+  bpjs_kesehatan_number?: string | null;
+  bpjs_ketenagakerjaan_number?: string | null;
+  dependents_count?: number;
+  family_members?: EmployeeFamilyMemberDto[];
+  bank_account?: EmployeeBankAccountDto | null;
   addresses: EmployeeAddressDto[];
   contacts: EmployeeContactDto[];
   contracts: EmploymentContractDto[];
 }
+
+export type EmployeeHistoryApplyStatus = 'APPLIED' | 'SCHEDULED';
 
 export interface EmployeeHistoryItem {
   id: string;
   employee_id: string;
   change_type: string;
   effective_date: string;
+  apply_status?: EmployeeHistoryApplyStatus;
   previous_values: Record<string, unknown>;
   new_values: Record<string, unknown>;
   branch_id: string | null;
@@ -284,6 +310,68 @@ export interface EmployeeHistoryItem {
   changed_by: string | null;
   changed_by_name: string | null;
   created_at: string;
+}
+
+export type EmployeeChangeRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export type SensitiveEmployeeField =
+  | 'nik'
+  | 'npwp'
+  | 'bank_account'
+  | 'marital_status'
+  | 'dependents_count'
+  | 'residential_address';
+
+export interface EmployeeChangeRequestItem {
+  id: string;
+  employee_id: string;
+  employee_number: string;
+  employee_name: string;
+  field_name: SensitiveEmployeeField;
+  field_label: string;
+  old_value: string;
+  new_value: string;
+  effective_date: string;
+  apply_status: 'PENDING_APPROVAL' | 'APPLIED' | 'SCHEDULED' | 'REJECTED';
+  status: EmployeeChangeRequestStatus;
+  reason: string;
+  requested_by: string;
+  requested_by_name: string;
+  reviewed_by: string | null;
+  reviewed_by_name: string | null;
+  reviewed_at: string | null;
+  review_notes: string | null;
+  created_at: string;
+}
+
+export interface EmployeeImportRowValidation {
+  row_number: number;
+  employee_number: string;
+  full_name: string;
+  nik: string;
+  company_email: string;
+  branch_code: string;
+  department_code: string;
+  position_code: string;
+  join_date: string;
+  employment_type: string;
+  is_valid: boolean;
+  errors: string[];
+}
+
+export interface EmployeeImportValidationResult {
+  total_rows: number;
+  valid_rows: number;
+  error_rows: number;
+  can_apply_all: boolean;
+  rows: EmployeeImportRowValidation[];
+}
+
+export interface EmployeeImportApplyResult {
+  imported_count: number;
+  skipped_count: number;
+  apply_valid_only: boolean;
+  created_employee_numbers: string[];
 }
 
 export interface EmployeeDocumentItem {

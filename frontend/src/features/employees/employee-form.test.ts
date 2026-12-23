@@ -49,4 +49,32 @@ describe('EmployeeForm schema & payload mapping', () => {
     });
     expect(parsed.success).toBe(false);
   });
+
+  it('validates 16-digit NIK and maps statutory identity & payroll bank account', () => {
+    const invalidNik = employeeFormSchema.safeParse({
+      ...baseValidValues,
+      nik: '12345',
+    });
+    expect(invalidNik.success).toBe(false);
+
+    const valid = employeeFormSchema.safeParse({
+      ...baseValidValues,
+      nik: '3171010101900001',
+      npwp: '09.254.294.3-001.000',
+      bpjs_kesehatan_number: '0001234567890',
+      bpjs_ketenagakerjaan_number: '210098765432',
+      dependents_count: 2,
+      bank_name: 'BCA',
+      bank_account_number: '1230004567',
+      bank_account_holder: 'Siti Rahmawati',
+    });
+    expect(valid.success).toBe(true);
+    if (valid.success) {
+      const payload = toEmployeeApiPayload(valid.data);
+      expect(payload.nik).toBe('3171010101900001');
+      expect(payload.dependents_count).toBe(2);
+      expect(payload.bank_account?.bank_name).toBe('BCA');
+      expect(payload.bank_account?.account_number).toBe('1230004567');
+    }
+  });
 });

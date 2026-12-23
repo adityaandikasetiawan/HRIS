@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, Edit2, Eye, History, Plus, Power } from 'lucide-react';
+import { ClipboardCheck, Download, Edit2, Eye, History, Plus, Power, Upload } from 'lucide-react';
 import { useAuth } from '@/app/auth-context';
 import { apiDownload, apiRequest, ApiError, buildQueryString } from '@/lib/api-client';
 import { formatDateDMY } from '@/lib/utils';
@@ -95,7 +95,13 @@ export function EmployeeListPage() {
     try {
       const exportQs = buildQueryString(filterParams);
       await apiDownload(`/employees/export${exportQs}`, 'employees.csv');
-      notifySuccess('Employee export downloaded');
+      const activeFilterCount = Object.values(filterParams).filter(Boolean).length;
+      notifySuccess(
+        'Employee export downloaded',
+        activeFilterCount > 0
+          ? `Recorded in audit log with ${activeFilterCount} active filter(s) (BL-01-05).`
+          : 'Recorded in audit log with no filters applied (BL-01-05).'
+      );
     } catch (err) {
       notifyError('Export failed', err instanceof ApiError ? err.message : undefined);
     }
@@ -255,6 +261,12 @@ export function EmployeeListPage() {
         description="Directory, onboarding, organizational assignments, and employment lifecycle."
         actions={
           <>
+            <Button type="button" variant="outline" asChild>
+              <Link to="/employees/change-requests">
+                <ClipboardCheck className="h-4 w-4" />
+                Change Approvals
+              </Link>
+            </Button>
             {canExport ? (
               <Button type="button" variant="outline" onClick={handleExport}>
                 <Download className="h-4 w-4" />
@@ -262,10 +274,18 @@ export function EmployeeListPage() {
               </Button>
             ) : null}
             {canCreate ? (
-              <Button type="button" onClick={() => navigate('/employees/new')}>
-                <Plus className="h-4 w-4" />
-                Add Employee
-              </Button>
+              <>
+                <Button type="button" variant="outline" asChild>
+                  <Link to="/employees/import">
+                    <Upload className="h-4 w-4" />
+                    Import CSV
+                  </Link>
+                </Button>
+                <Button type="button" onClick={() => navigate('/employees/new')}>
+                  <Plus className="h-4 w-4" />
+                  Add Employee
+                </Button>
+              </>
             ) : null}
           </>
         }
