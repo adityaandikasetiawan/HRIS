@@ -247,7 +247,7 @@ export function AssetsPage() {
 
   const handleExport = async () => {
     try {
-      await apiDownload(`/assets/export${buildQueryString(filterParams)}`, 'assets.csv');
+      await apiDownload(`/assets/export${buildQueryString(filterParams)}`, 'assets.xlsx');
       notifySuccess('Assets CSV exported');
     } catch (err) {
       notifyError('Export failed', err instanceof ApiError ? err.message : undefined);
@@ -414,7 +414,7 @@ export function AssetsPage() {
           <>
             <Button type="button" variant="outline" onClick={handleExport}>
               <Download className="h-4 w-4" />
-              Export CSV
+              Export
             </Button>
             {canCreate ? (
               <Button

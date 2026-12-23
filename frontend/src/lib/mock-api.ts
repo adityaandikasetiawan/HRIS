@@ -1,3 +1,4 @@
+import * as XLSX from 'xlsx';
 import { ApiError } from './api-client';
 import type {
   AccessReviewItem,
@@ -4933,8 +4934,8 @@ export async function handleMockRequest<T>(
         (i) =>
           i.employee_name.toLowerCase().includes(q) ||
           i.employee_number.toLowerCase().includes(q) ||
-          i.field_label.toLowerCase().includes(q) ||
-          i.reason.toLowerCase().includes(q)
+          (i.field_label ?? '').toLowerCase().includes(q) ||
+          (i.reason ?? '').toLowerCase().includes(q)
       );
     }
     list = [...list].sort((a, b) => b.created_at.localeCompare(a.created_at));
@@ -5041,25 +5042,27 @@ export async function handleMockRequest<T>(
     if (p.decision === 'APPROVED') {
       const emp = employeesStore.find((e) => e.id === reqItem.employee_id);
       if (emp) {
+        const nextVal = reqItem.new_value ?? '';
+        const fieldKey = reqItem.field_name ?? 'profile';
         if (!isFuture) {
-          if (reqItem.field_name === 'nik') emp.nik = reqItem.new_value;
-          if (reqItem.field_name === 'npwp') emp.npwp = reqItem.new_value;
-          if (reqItem.field_name === 'marital_status') emp.marital_status = reqItem.new_value as MaritalStatus;
-          if (reqItem.field_name === 'dependents_count') emp.dependents_count = Number(reqItem.new_value) || 0;
+          if (reqItem.field_name === 'nik') emp.nik = nextVal;
+          if (reqItem.field_name === 'npwp') emp.npwp = nextVal;
+          if (reqItem.field_name === 'marital_status') emp.marital_status = nextVal as MaritalStatus;
+          if (reqItem.field_name === 'dependents_count') emp.dependents_count = Number(nextVal) || 0;
           if (reqItem.field_name === 'residential_address') {
             emp.addresses = [
               {
                 address_type: 'RESIDENTIAL',
-                street_address: reqItem.new_value,
+                street_address: nextVal,
                 is_primary: true,
               },
             ];
           }
           if (reqItem.field_name === 'bank_account') {
-            const parts = reqItem.new_value.split('·').map((s) => s.trim());
+            const parts = nextVal.split('·').map((s) => s.trim());
             emp.bank_account = {
               bank_name: parts[0] || 'Bank',
-              account_number: parts[1] || reqItem.new_value,
+              account_number: parts[1] || nextVal,
               account_holder_name: parts[2] || emp.full_name,
             };
           }
@@ -5071,8 +5074,8 @@ export async function handleMockRequest<T>(
           change_type: 'SENSITIVE_DATA_CHANGE',
           effective_date: reqItem.effective_date,
           apply_status: isFuture ? 'SCHEDULED' : 'APPLIED',
-          previous_values: { [reqItem.field_name]: reqItem.old_value },
-          new_values: { [reqItem.field_name]: reqItem.new_value },
+          previous_values: { [fieldKey]: reqItem.old_value ?? '' },
+          new_values: { [fieldKey]: nextVal },
           branch_id: emp.branch_id,
           department_id: emp.department_id,
           division_id: emp.division_id,
@@ -10289,6 +10292,18 @@ export async function handleMockDownload(rawPath: string, fallbackFilename: stri
 }
 
 function triggerBrowserDownload(blob: Blob, filename: string) {
+  if (filename.endsWith('.xlsx') && blob.type.startsWith('text/csv') && typeof blob.text === 'function') {
+    void blob.text().then((csvText) => {
+      const workbook = XLSX.read(csvText, { type: 'string', raw: false });
+      const arrayBuf = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+      const excelBlob = new Blob([arrayBuf], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      triggerBrowserDownload(excelBlob, filename);
+    });
+    return;
+  }
+
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;

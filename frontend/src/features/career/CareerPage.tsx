@@ -256,7 +256,7 @@ export default function CareerPage() {
       department_id: departmentId,
       month_year: monthYear,
     });
-    await apiDownload(`/career/export${qs}`, 'career-movements.csv');
+    await apiDownload(`/career/export${qs}`, 'career-movements.xlsx');
   };
 
   const toggleSort = (key: string) => {
@@ -418,7 +418,7 @@ export default function CareerPage() {
           <>
             <Button variant="outline" onClick={handleExport}>
               <Download className="h-4 w-4" />
-              Export CSV
+              Export
             </Button>
             {canCreate ? (
               <Button onClick={() => setCreateOpen(true)}>

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, CalendarClock } from 'lucide-react';
+import { ArrowLeft, CalendarClock } from 'lucide-react';
 import { apiRequest } from '@/lib/api-client';
 import { cn, formatDateDMY, formatDateTimeDMY } from '@/lib/utils';
 import type { EmployeeDetail, EmployeeHistoryItem } from '@/types/api';
@@ -125,7 +125,6 @@ export function EmployeeHistoryPage() {
       ) : (
         <div className="relative space-y-5 pl-8 before:absolute before:bottom-3 before:left-3.5 before:top-3 before:w-0.5 before:bg-gradient-to-b before:from-indigo-500 before:via-indigo-200 before:to-slate-200">
           {items.map((item, idx) => {
-            const changedKeys = Object.keys(item.new_values ?? {});
             const isLatest = idx === 0;
             const isScheduled = item.resolvedApplyStatus === 'SCHEDULED';
             return (
@@ -146,7 +145,7 @@ export function EmployeeHistoryPage() {
                 </span>
 
                 <Card>
-                  <CardContent className="space-y-4 p-5">
+                  <CardContent className="space-y-4 p-5 pt-5 sm:p-6 sm:pt-6">
                     <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge variant={isLatest ? 'info' : 'secondary'}>
@@ -209,31 +208,6 @@ export function EmployeeHistoryPage() {
                         </p>
                       </div>
                     </div>
-
-                    {changedKeys.length > 0 && Object.keys(item.previous_values ?? {}).length > 0 ? (
-                      <div className="rounded-xl border border-slate-200/70 bg-white p-3.5 text-xs">
-                        <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                          Field Changes
-                        </p>
-                        <div className="space-y-1.5">
-                          {changedKeys.map((field) => (
-                            <div
-                              key={field}
-                              className="flex flex-wrap items-center gap-2 font-mono text-xs"
-                            >
-                              <span className="font-semibold text-slate-700">{field}</span>
-                              <span className="rounded-md bg-rose-50 px-2 py-0.5 text-rose-700 line-through">
-                                {String(item.previous_values[field] ?? 'none')}
-                              </span>
-                              <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
-                              <span className="rounded-md bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700">
-                                {String(item.new_values[field] ?? 'none')}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null}
                   </CardContent>
                 </Card>
               </div>

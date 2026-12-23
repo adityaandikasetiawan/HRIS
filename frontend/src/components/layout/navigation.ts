@@ -240,7 +240,7 @@ export const SIDEBAR_NAVIGATION: NavItemConfig[] = [
         permission: 'reimbursement.read',
       },
       {
-        label: 'Inventory',
+        label: 'Asset Inventory',
         to: '/inventory',
         icon: Package,
         permission: 'asset.read',

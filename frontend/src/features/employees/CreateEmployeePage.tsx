@@ -1,31 +1,28 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle } from 'lucide-react';
 import { apiRequest, ApiError } from '@/lib/api-client';
 import type { EmployeeDetail } from '@/types/api';
 import { PageHeader } from '@/components/shared';
-import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/toast';
 import { EmployeeForm, toEmployeeApiPayload, type EmployeeFormValues } from './EmployeeForm';
-
-interface DuplicateNikInfo {
-  id: string;
-  employee_number: string;
-  full_name: string;
-  message: string;
-}
 
 export function CreateEmployeePage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { notifySuccess, notifyError } = useToast();
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [duplicateNik, setDuplicateNik] = useState<DuplicateNikInfo | null>(null);
+  const [duplicateNikEmp, setDuplicateNikEmp] = useState<{
+    id: string;
+    employee_number: string;
+    full_name: string;
+    department_name?: string | null;
+    position_name?: string | null;
+  } | null>(null);
 
   const handleCreate = async (values: EmployeeFormValues) => {
     setIsSubmitting(true);
-    setDuplicateNik(null);
+    setDuplicateNikEmp(null);
     try {
       const res = await apiRequest<EmployeeDetail>('/employees', {
         method: 'POST',
@@ -36,16 +33,24 @@ export function CreateEmployeePage() {
       await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       navigate(`/employees/${res.data.id}`, { replace: true });
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'DUPLICATE_NIK') {
-        const existing = err.details?.existing_employee as
-          | { id: string; employee_number: string; full_name: string }
-          | undefined;
-        setDuplicateNik({
-          id: existing?.id ?? '',
-          employee_number: existing?.employee_number ?? '-',
-          full_name: existing?.full_name ?? 'Existing Employee',
-          message: err.message,
-        });
+      if (
+        err instanceof ApiError &&
+        ['DUPLICATE_NIK', 'DUPLICATE_NPWP', 'DUPLICATE_PHONE_NUMBER', 'DUPLICATE_EMPLOYEE_NUMBER'].includes(
+          err.code
+        )
+      ) {
+        const details = err.details as {
+          existing_employee?: {
+            id: string;
+            employee_number: string;
+            full_name: string;
+            department_name?: string | null;
+            position_name?: string | null;
+          };
+        };
+        if (details?.existing_employee) {
+          setDuplicateNikEmp(details.existing_employee);
+        }
       }
       notifyError('Failed to create employee', err instanceof ApiError ? err.message : undefined);
     } finally {
@@ -57,27 +62,16 @@ export function CreateEmployeePage() {
     <div className="space-y-6">
       <PageHeader
         title="Create Employee"
-        description="Onboard a new employee with identity, organizational placement, family, and payroll bank details."
+        description="Onboard a new employee with organizational placement and initial employment history."
       />
-      {duplicateNik ? (
-        <div
-          role="alert"
-          className="flex flex-col gap-3 rounded-2xl border border-rose-200 bg-rose-50/90 p-4 text-sm text-rose-900 sm:flex-row sm:items-center sm:justify-between"
-        >
-          <div className="flex items-start gap-3">
-            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
-            <div>
-              <p className="font-semibold">Penyimpanan diblokir — NIK ganda terdeteksi (BL-01-01)</p>
-              <p className="mt-0.5 text-xs text-rose-800">{duplicateNik.message}</p>
-            </div>
-          </div>
-          {duplicateNik.id ? (
-            <Button variant="outline" size="sm" asChild className="shrink-0 border-rose-300 bg-white text-rose-800 hover:bg-rose-100">
-              <Link to={`/employees/${duplicateNik.id}`}>
-                Lihat {duplicateNik.full_name} ({duplicateNik.employee_number})
-              </Link>
-            </Button>
-          ) : null}
+      {duplicateNikEmp ? (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          <span className="font-semibold">NIK ganda terdeteksi:</span> NIK sudah terdaftar atas nama{' '}
+          <Link to={`/employees/${duplicateNikEmp.id}`} className="font-semibold underline">
+            {duplicateNikEmp.full_name} ({duplicateNikEmp.employee_number})
+          </Link>
+          {duplicateNikEmp.department_name ? ` · ${duplicateNikEmp.department_name}` : ''}
+          {duplicateNikEmp.position_name ? ` (${duplicateNikEmp.position_name})` : ''}.
         </div>
       ) : null}
       <EmployeeForm

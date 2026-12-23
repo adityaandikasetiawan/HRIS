@@ -290,7 +290,7 @@ export function AttendancePage() {
 
   const handleExport = async () => {
     try {
-      await apiDownload(`/attendance/export${buildQueryString(filterParams)}`, 'attendance.csv');
+      await apiDownload(`/attendance/export${buildQueryString(filterParams)}`, 'attendance.xlsx');
       notifySuccess('Attendance CSV exported');
     } catch (err) {
       notifyError('Export failed', err instanceof ApiError ? err.message : undefined);
@@ -465,7 +465,7 @@ export function AttendancePage() {
           <>
             <Button type="button" variant="outline" onClick={handleExport}>
               <Download className="h-4 w-4" />
-              Export CSV
+              Export
             </Button>
             {canManageTeamAttendance ? (
               <Button

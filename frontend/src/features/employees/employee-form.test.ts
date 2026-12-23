@@ -4,6 +4,29 @@ import { employeeFormSchema, toEmployeeApiPayload } from './EmployeeForm';
 const baseValidValues = {
   employee_number: 'EMP-1001',
   full_name: 'Siti Rahmawati',
+  gender: 'FEMALE',
+  place_of_birth: 'Jakarta',
+  date_of_birth: '1995-05-10',
+  marital_status: 'SINGLE',
+  nationality: 'Indonesia',
+  personal_email: 'siti.personal@mail.com',
+  company_email: 'siti@company.local',
+  phone_number: '081234567890',
+  nik: '3273010101950001',
+  npwp: '123456789012000',
+  bpjs_kesehatan: '0001234567890',
+  bpjs_ketenagakerjaan: '110022334455',
+  bank_name: 'BCA',
+  bank_account_number: '1234567890',
+  bank_account_holder: 'Siti Rahmawati',
+  street_address: 'Jl. Sudirman No. 1',
+  address_city: 'Jakarta',
+  address_province: 'DKI Jakarta',
+  address_postal_code: '12190',
+  address_country: 'Indonesia',
+  emergency_contact_name: 'Budi',
+  emergency_contact_relationship: 'Brother',
+  emergency_contact_phone: '08123456789',
   join_date: '2026-01-15',
   employment_type: 'CONTRACT' as const,
   employment_status: 'ACTIVE' as const,
@@ -60,10 +83,9 @@ describe('EmployeeForm schema & payload mapping', () => {
     const valid = employeeFormSchema.safeParse({
       ...baseValidValues,
       nik: '3171010101900001',
-      npwp: '09.254.294.3-001.000',
-      bpjs_kesehatan_number: '0001234567890',
-      bpjs_ketenagakerjaan_number: '210098765432',
-      dependents_count: 2,
+      npwp: '092542943001000',
+      bpjs_kesehatan: '0001234567890',
+      bpjs_ketenagakerjaan: '210098765432',
       bank_name: 'BCA',
       bank_account_number: '1230004567',
       bank_account_holder: 'Siti Rahmawati',
@@ -72,9 +94,10 @@ describe('EmployeeForm schema & payload mapping', () => {
     if (valid.success) {
       const payload = toEmployeeApiPayload(valid.data);
       expect(payload.nik).toBe('3171010101900001');
-      expect(payload.dependents_count).toBe(2);
-      expect(payload.bank_account?.bank_name).toBe('BCA');
-      expect(payload.bank_account?.account_number).toBe('1230004567');
+      expect(payload.bpjs_kesehatan).toBe('0001234567890');
+      expect(payload.bpjs_ketenagakerjaan).toBe('210098765432');
+      expect(payload.bank_name).toBe('BCA');
+      expect(payload.bank_account_number).toBe('1230004567');
     }
   });
 });

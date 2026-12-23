@@ -253,7 +253,7 @@ export function OvertimePage() {
 
   const handleExport = async () => {
     try {
-      await apiDownload(`/overtime/export${buildQueryString(filterParams)}`, 'overtime.csv');
+      await apiDownload(`/overtime/export${buildQueryString(filterParams)}`, 'overtime.xlsx');
       notifySuccess('Overtime CSV exported');
     } catch (err) {
       notifyError('Export failed', err instanceof ApiError ? err.message : undefined);
@@ -436,7 +436,7 @@ export function OvertimePage() {
           <>
             <Button type="button" variant="outline" onClick={handleExport}>
               <Download className="h-4 w-4" />
-              Export CSV
+              Export
             </Button>
             {canCreate && (user?.employee_id || canSubmitForOthers) ? (
               <Button

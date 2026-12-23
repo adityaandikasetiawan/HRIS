@@ -134,37 +134,43 @@ export function EmployeeDashboard() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title={`Hello, ${user?.full_name?.split(' ')[0] ?? 'there'}`}
-        description="Your personal attendance, leave balances, tasks, and recent requests."
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            {canViewAttendance ? (
-              <Button asChild size="sm">
-                <Link to="/attendance">
-                  <Clock className="h-4 w-4" />
-                  Attendance
-                </Link>
-              </Button>
-            ) : null}
-            {canViewLeave ? (
-              <Button asChild variant="outline" size="sm">
-                <Link to="/leave">
-                  Request Leave
-                  <ArrowUpRight className="h-3.5 w-3.5" />
-                </Link>
-              </Button>
-            ) : null}
-          </div>
-        }
-      />
+      <div className="animate-dash-fade-up">
+        <PageHeader
+          title={`Hello, ${user?.full_name?.split(' ')[0] ?? 'there'}`}
+          description="Your personal attendance, leave balances, tasks, and recent requests."
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              {canViewAttendance ? (
+                <Button asChild size="sm">
+                  <Link to="/attendance">
+                    <Clock className="h-4 w-4" />
+                    Attendance
+                  </Link>
+                </Button>
+              ) : null}
+              {canViewLeave ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link to="/leave">
+                    Request Leave
+                    <ArrowUpRight className="h-3.5 w-3.5" />
+                  </Link>
+                </Button>
+              ) : null}
+            </div>
+          }
+        />
+      </div>
 
       {/* Personal KPI Strip */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {kpis.map((kpi) => {
+        {kpis.map((kpi, idx) => {
           const Icon = kpi.icon;
           return (
-            <Card key={kpi.label} className="group relative overflow-hidden">
+            <Card
+              key={kpi.label}
+              className="animate-dash-fade-up group relative overflow-hidden"
+              style={{ animationDelay: `${idx * 70}ms` }}
+            >
               <CardContent className="p-5 pt-5 sm:p-5 sm:pt-5">
                 <div className="flex items-start justify-between">
                   <div className="min-w-0">
@@ -190,7 +196,7 @@ export function EmployeeDashboard() {
 
       {/* 3-Column Row: Leave Balances | My Tasks | My Requests & Payroll */}
       <div className="grid gap-6 lg:grid-cols-3">
-        <Card>
+        <Card className="animate-dash-fade-up" style={{ animationDelay: '220ms' }}>
           <CardHeader className="flex-row items-center justify-between space-y-0">
             <div>
               <CardTitle>My Leave Balances</CardTitle>
@@ -210,7 +216,7 @@ export function EmployeeDashboard() {
               <EmptyState title="No leave balance data" />
             ) : (
               <div className="space-y-4">
-                {balances.map((bal) => {
+                {balances.map((bal, idx) => {
                   const pct =
                     bal.entitled_days > 0
                       ? Math.min(100, Math.round((bal.remaining_days / bal.entitled_days) * 100))
@@ -228,8 +234,8 @@ export function EmployeeDashboard() {
                       </div>
                       <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
                         <div
-                          className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-violet-500 transition-all"
-                          style={{ width: `${pct}%` }}
+                          className="animate-bar-grow-x h-full rounded-full bg-gradient-to-r from-indigo-500 to-violet-500 transition-all"
+                          style={{ width: `${pct}%`, animationDelay: `${300 + idx * 60}ms` }}
                         />
                       </div>
                     </div>
@@ -240,7 +246,7 @@ export function EmployeeDashboard() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="animate-dash-fade-up" style={{ animationDelay: '300ms' }}>
           <CardHeader className="flex-row items-center justify-between space-y-0">
             <div>
               <CardTitle>My Assigned Tasks</CardTitle>
@@ -279,7 +285,7 @@ export function EmployeeDashboard() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="animate-dash-fade-up" style={{ animationDelay: '380ms' }}>
           <CardHeader>
             <CardTitle>My Requests &amp; Payroll</CardTitle>
             <CardDescription>Quick access to your submissions and payslips.</CardDescription>

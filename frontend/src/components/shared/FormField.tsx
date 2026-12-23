@@ -27,7 +27,15 @@ export function FormField({
         <span>{label}</span>
         {required ? <span className="text-rose-600">*</span> : null}
       </Label>
-      {children}
+      <div
+        className={
+          error
+            ? "[&_input]:border-rose-500 [&_input]:focus:border-rose-500 [&_input]:focus:ring-rose-500/15 [&_button[aria-haspopup='listbox']]:border-rose-500 [&_button[aria-haspopup='listbox']]:focus:border-rose-500 [&_button[aria-haspopup='listbox']]:focus:ring-rose-500/15 [&_button[aria-haspopup='dialog']]:border-rose-500 [&_button[aria-haspopup='dialog']]:focus:border-rose-500 [&_button[aria-haspopup='dialog']]:focus:ring-rose-500/15 [&_textarea]:border-rose-500 [&_select]:border-rose-500"
+            : undefined
+        }
+      >
+        {children}
+      </div>
       {hint && !error ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
       {error ? (
         <p role="alert" className="text-xs font-medium text-rose-600">

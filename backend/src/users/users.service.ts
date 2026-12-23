@@ -113,18 +113,41 @@ export class UsersService {
       rolesByUser.set(rr.user_id, list);
     }
 
-    return rows.map((u) => ({
-      id: u.id,
-      email: decryptEmail(u.email),
-      full_name: u.full_name,
-      is_active: u.is_active,
-      last_login_at: this.toIso(u.last_login_at),
-      created_at: this.toIso(u.created_at) ?? new Date().toISOString(),
-      updated_at: this.toIso(u.updated_at) ?? new Date().toISOString(),
-      roles: rolesByUser.get(u.id) ?? [],
-      employee_id: u.employee_id,
-      employee_number: null,
-    }));
+    const empIds = rows.map((r) => r.employee_id).filter((id): id is string => Boolean(id));
+    const empById = new Map<string, { id: string; employee_number: string }>();
+    const empByUserId = new Map<string, { id: string; employee_number: string }>();
+    const empRes = await this.db.query<{
+      id: string;
+      user_id: string | null;
+      employee_number: string;
+    }>(
+      `SELECT id, user_id, employee_number
+       FROM employees
+       WHERE user_id = ANY($1::uuid[]) OR id = ANY($2::uuid[])`,
+      [userIds, empIds]
+    );
+    for (const er of empRes.rows) {
+      empById.set(er.id, { id: er.id, employee_number: er.employee_number });
+      if (er.user_id) {
+        empByUserId.set(er.user_id, { id: er.id, employee_number: er.employee_number });
+      }
+    }
+
+    return rows.map((u) => {
+      const linked = (u.employee_id ? empById.get(u.employee_id) : undefined) ?? empByUserId.get(u.id);
+      return {
+        id: u.id,
+        email: decryptEmail(u.email),
+        full_name: u.full_name,
+        is_active: u.is_active,
+        last_login_at: this.toIso(u.last_login_at),
+        created_at: this.toIso(u.created_at) ?? new Date().toISOString(),
+        updated_at: this.toIso(u.updated_at) ?? new Date().toISOString(),
+        roles: rolesByUser.get(u.id) ?? [],
+        employee_id: linked?.id ?? u.employee_id,
+        employee_number: linked?.employee_number ?? null,
+      };
+    });
   }
 
   async listUsers(params: {

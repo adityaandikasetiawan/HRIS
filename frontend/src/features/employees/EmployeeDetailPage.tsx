@@ -437,7 +437,6 @@ export function EmployeeDetailPage() {
             <CardContent>
               <dl className="grid gap-3 sm:grid-cols-2">
                 <InfoRow label="Employee Number" value={emp.employee_number} mono />
-                <InfoRow label="Preferred Name" value={emp.preferred_name} />
                 <InfoRow label="Gender" value={emp.gender} />
                 <InfoRow label="Marital Status" value={emp.marital_status} />
                 <InfoRow label="Place of Birth" value={emp.place_of_birth} />
@@ -480,8 +479,8 @@ export function EmployeeDetailPage() {
                   label="BPJS Kesehatan"
                   value={
                     revealSensitive
-                      ? emp.bpjs_kesehatan_number
-                      : maskSensitive(emp.bpjs_kesehatan_number, 4)
+                      ? (emp.bpjs_kesehatan ?? emp.bpjs_kesehatan_number)
+                      : maskSensitive(emp.bpjs_kesehatan ?? emp.bpjs_kesehatan_number, 4)
                   }
                   mono
                 />
@@ -489,8 +488,8 @@ export function EmployeeDetailPage() {
                   label="BPJS Ketenagakerjaan"
                   value={
                     revealSensitive
-                      ? emp.bpjs_ketenagakerjaan_number
-                      : maskSensitive(emp.bpjs_ketenagakerjaan_number, 4)
+                      ? (emp.bpjs_ketenagakerjaan ?? emp.bpjs_ketenagakerjaan_number)
+                      : maskSensitive(emp.bpjs_ketenagakerjaan ?? emp.bpjs_ketenagakerjaan_number, 4)
                   }
                   mono
                 />
@@ -724,27 +723,42 @@ export function EmployeeDetailPage() {
             </div>
           </CardHeader>
           <CardContent>
-            {!emp.bank_account ? (
-              <EmptyState
-                title="Belum ada rekening bank tercatat"
-                description="Tambahkan rekening payroll melalui Edit Employee atau Ajukan Perubahan Data."
-              />
-            ) : (
-              <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <InfoRow label="Nama Bank" value={emp.bank_account.bank_name} />
-                <InfoRow
-                  label="Nomor Rekening"
-                  value={
-                    revealSensitive
-                      ? emp.bank_account.account_number
-                      : maskSensitive(emp.bank_account.account_number, 4)
-                  }
-                  mono
-                />
-                <InfoRow label="Pemilik Rekening" value={emp.bank_account.account_holder_name} />
-                <InfoRow label="Cabang Bank" value={emp.bank_account.branch_name} />
-              </dl>
-            )}
+            {(() => {
+              const bankInfo =
+                emp.bank_account ??
+                (emp.bank_name || emp.bank_account_number || emp.bank_account_holder
+                  ? {
+                      bank_name: emp.bank_name ?? '-',
+                      account_number: emp.bank_account_number ?? '-',
+                      account_holder_name: emp.bank_account_holder ?? '-',
+                      branch_name: null,
+                    }
+                  : null);
+              if (!bankInfo) {
+                return (
+                  <EmptyState
+                    title="Belum ada rekening bank tercatat"
+                    description="Tambahkan rekening payroll melalui Edit Employee atau Ajukan Perubahan Data."
+                  />
+                );
+              }
+              return (
+                <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <InfoRow label="Nama Bank" value={bankInfo.bank_name} />
+                  <InfoRow
+                    label="Nomor Rekening"
+                    value={
+                      revealSensitive
+                        ? bankInfo.account_number
+                        : maskSensitive(bankInfo.account_number, 4)
+                    }
+                    mono
+                  />
+                  <InfoRow label="Pemilik Rekening" value={bankInfo.account_holder_name} />
+                  <InfoRow label="Cabang Bank" value={bankInfo.branch_name} />
+                </dl>
+              );
+            })()}
           </CardContent>
         </Card>
       ) : null}

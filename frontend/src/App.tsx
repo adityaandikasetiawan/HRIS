@@ -26,6 +26,7 @@ const EmployeeListPage = lazy(() => import('@/features/employees/EmployeeListPag
 const EmployeeDetailPage = lazy(() => import('@/features/employees/EmployeeDetailPage'));
 const CreateEmployeePage = lazy(() => import('@/features/employees/CreateEmployeePage'));
 const EditEmployeePage = lazy(() => import('@/features/employees/EditEmployeePage'));
+const EmployeePlacementPage = lazy(() => import('@/features/employees/EmployeePlacementPage'));
 const EmployeeHistoryPage = lazy(() => import('@/features/employees/EmployeeHistoryPage'));
 const EmployeeChangeRequestsPage = lazy(
   () => import('@/features/employees/EmployeeChangeRequestsPage')
@@ -230,6 +231,16 @@ export default function App() {
             <ProtectedRoute requiredPermission="employee.update">
               <LazyRoute>
                 <EditEmployeePage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="employees/:id/placement"
+          element={
+            <ProtectedRoute requiredPermission="employee.update">
+              <LazyRoute>
+                <EmployeePlacementPage />
               </LazyRoute>
             </ProtectedRoute>
           }

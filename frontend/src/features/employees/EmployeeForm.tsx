@@ -1,9 +1,10 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Briefcase, CalendarClock, CreditCard, MapPin, PhoneCall, ShieldCheck, User } from 'lucide-react';
+import { Briefcase, ChevronLeft, ChevronRight, CreditCard, MapPin, PhoneCall, User } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import { apiRequest } from '@/lib/api-client';
 import type {
   BranchItem,
@@ -13,9 +14,8 @@ import type {
   EmployeeListItem,
   JobLevelItem,
   PositionItem,
-  UserListItem,
 } from '@/types/api';
-import { FormField, SearchableSelect } from '@/components/shared';
+import { DatePicker, DateRangePicker, FormField, SearchableSelect } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -23,29 +23,17 @@ import { Input } from '@/components/ui/input';
 export const employeeFormSchema = z
   .object({
     user_id: z.string().optional(),
-    employee_number: z.string().min(1, 'Employee number is required').max(50),
+    employee_number: z.string().max(50).optional(),
     full_name: z.string().min(2, 'Full name is required').max(150),
-    preferred_name: z.string().optional(),
-    gender: z.enum(['', 'MALE', 'FEMALE', 'OTHER']).optional(),
-    place_of_birth: z.string().optional(),
-    date_of_birth: z.string().optional(),
-    marital_status: z.enum(['', 'SINGLE', 'MARRIED', 'DIVORCED', 'WIDOWED']).optional(),
-    nationality: z.string().optional(),
-    personal_email: z.string().email('Invalid personal email').or(z.literal('')).optional(),
-    company_email: z.string().email('Invalid company email').or(z.literal('')).optional(),
-    phone_number: z.string().optional(),
-    nik: z
-      .string()
-      .refine((v) => !v || /^\d{16}$/.test(v.trim()), 'NIK must be exactly 16 numeric digits')
-      .optional(),
-    npwp: z.string().max(30).optional(),
-    bpjs_kesehatan_number: z.string().max(30).optional(),
-    bpjs_ketenagakerjaan_number: z.string().max(30).optional(),
-    dependents_count: z.coerce.number().int().min(0).max(20).optional(),
-    bank_name: z.string().max(80).optional(),
-    bank_account_number: z.string().max(40).optional(),
-    bank_account_holder: z.string().max(150).optional(),
-    bank_branch_name: z.string().max(100).optional(),
+    preferred_name: z.string().max(100).optional(),
+    gender: z.string().min(1, 'Gender is required'),
+    place_of_birth: z.string().min(1, 'Place of birth is required'),
+    date_of_birth: z.string().min(1, 'Date of birth is required'),
+    marital_status: z.string().min(1, 'Marital status is required'),
+    nationality: z.string().min(1, 'Nationality is required'),
+    personal_email: z.string().email('Valid personal email is required'),
+    company_email: z.string().email('Valid company email is required'),
+    phone_number: z.string().regex(/^\d+$/, 'Phone number must contain digits only'),
     join_date: z.string().min(1, 'Join date is required'),
     employment_type: z.string().min(1, 'Employment type is required'),
     employment_status: z.string().min(1, 'Employment status is required'),
@@ -58,14 +46,21 @@ export const employeeFormSchema = z
     contract_start_date: z.string().optional(),
     contract_end_date: z.string().optional(),
     probation_end_date: z.string().optional(),
-    street_address: z.string().optional(),
-    address_city: z.string().optional(),
-    address_province: z.string().optional(),
-    address_postal_code: z.string().optional(),
-    address_country: z.string().optional(),
-    emergency_contact_name: z.string().optional(),
-    emergency_contact_relationship: z.string().optional(),
-    emergency_contact_phone: z.string().optional(),
+    nik: z.string().regex(/^\d{16}$/, 'NIK must be exactly 16 digits'),
+    npwp: z.string().regex(/^\d+$/, 'NPWP must contain digits only'),
+    bpjs_kesehatan: z.string().regex(/^\d+$/, 'BPJS Kesehatan must contain digits only'),
+    bpjs_ketenagakerjaan: z.string().regex(/^\d+$/, 'BPJS Ketenagakerjaan must contain digits only'),
+    bank_name: z.string().min(1, 'Bank name is required'),
+    bank_account_number: z.string().regex(/^\d+$/, 'Bank account number must contain digits only'),
+    bank_account_holder: z.string().min(1, 'Account holder name is required'),
+    street_address: z.string().min(1, 'Street address is required'),
+    address_city: z.string().min(1, 'City is required'),
+    address_province: z.string().min(1, 'Province is required'),
+    address_postal_code: z.string().regex(/^\d+$/, 'Postal code must contain digits only'),
+    address_country: z.string().min(1, 'Country is required'),
+    emergency_contact_name: z.string().min(1, 'Emergency contact name is required'),
+    emergency_contact_relationship: z.string().min(1, 'Relationship is required'),
+    emergency_contact_phone: z.string().regex(/^\d+$/, 'Emergency phone must contain digits only'),
     effective_date: z.string().optional(),
     change_reason: z.string().optional(),
   })
@@ -89,12 +84,10 @@ export function toEmployeeApiPayload(values: EmployeeFormValues) {
   const hasContact =
     Boolean(values.emergency_contact_name?.trim()) &&
     Boolean(values.emergency_contact_phone?.trim());
-  const hasBank =
-    Boolean(values.bank_name?.trim()) && Boolean(values.bank_account_number?.trim());
 
   return {
     user_id: values.user_id || null,
-    employee_number: values.employee_number.trim(),
+    employee_number: values.employee_number?.trim() || undefined,
     full_name: values.full_name.trim(),
     preferred_name: values.preferred_name?.trim() || null,
     gender: values.gender || null,
@@ -105,19 +98,6 @@ export function toEmployeeApiPayload(values: EmployeeFormValues) {
     personal_email: values.personal_email?.trim() || null,
     company_email: values.company_email?.trim() || null,
     phone_number: values.phone_number?.trim() || null,
-    nik: values.nik?.trim() || null,
-    npwp: values.npwp?.trim() || null,
-    bpjs_kesehatan_number: values.bpjs_kesehatan_number?.trim() || null,
-    bpjs_ketenagakerjaan_number: values.bpjs_ketenagakerjaan_number?.trim() || null,
-    dependents_count: values.dependents_count ?? 0,
-    bank_account: hasBank
-      ? {
-          bank_name: values.bank_name!.trim(),
-          account_number: values.bank_account_number!.trim(),
-          account_holder_name: values.bank_account_holder?.trim() || values.full_name.trim(),
-          branch_name: values.bank_branch_name?.trim() || null,
-        }
-      : null,
     join_date: values.join_date,
     employment_type: values.employment_type,
     employment_status: values.employment_status,
@@ -130,6 +110,38 @@ export function toEmployeeApiPayload(values: EmployeeFormValues) {
     contract_start_date: values.contract_start_date || null,
     contract_end_date: values.contract_end_date || null,
     probation_end_date: values.probation_end_date || null,
+    nik: values.nik?.trim() || null,
+    npwp: values.npwp?.trim() || null,
+    bpjs_kesehatan: values.bpjs_kesehatan?.trim() || null,
+    bpjs_ketenagakerjaan: values.bpjs_ketenagakerjaan?.trim() || null,
+    bank_name: values.bank_name?.trim() || null,
+    bank_account_number: values.bank_account_number?.trim() || null,
+    bank_account_holder: values.bank_account_holder?.trim() || null,
+    addresses: hasAddress
+      ? [
+          {
+            address_type: 'RESIDENTIAL',
+            street_address: values.street_address!.trim(),
+            city: values.address_city?.trim() || null,
+            province: values.address_province?.trim() || null,
+            postal_code: values.address_postal_code?.trim() || null,
+            country: values.address_country?.trim() || 'Indonesia',
+            is_primary: true,
+          },
+        ]
+      : undefined,
+    contacts: hasContact
+      ? [
+          {
+            contact_type: 'EMERGENCY',
+            contact_name: values.emergency_contact_name!.trim(),
+            relationship: values.emergency_contact_relationship?.trim() || null,
+            phone_number: values.emergency_contact_phone!.trim(),
+            email: null,
+            is_primary: true,
+          },
+        ]
+      : undefined,
     residential_address: hasAddress
       ? {
           address_type: 'RESIDENTIAL',
@@ -158,6 +170,7 @@ export function toEmployeeApiPayload(values: EmployeeFormValues) {
 
 interface EmployeeFormProps {
   initialData?: EmployeeDetail;
+  mode?: 'create' | 'edit' | 'placement';
   isSubmitting: boolean;
   submitLabel: string;
   onSubmit: (values: EmployeeFormValues) => Promise<void>;
@@ -166,24 +179,110 @@ interface EmployeeFormProps {
 
 export function EmployeeForm({
   initialData,
+  mode,
   isSubmitting,
   submitLabel,
   onSubmit,
   onCancel,
 }: EmployeeFormProps) {
+  const formMode = mode ?? (initialData ? 'edit' : 'create');
   const primaryAddress =
     initialData?.addresses.find((a) => a.is_primary) ?? initialData?.addresses[0];
   const primaryContact =
     initialData?.contacts.find((c) => c.is_primary) ?? initialData?.contacts[0];
 
+  const [activeStep, setActiveStep] = useState(0);
+  const [isCheckingUnique, setIsCheckingUnique] = useState(false);
+
+  const allSteps: Array<{
+    id: 'personal' | 'placement' | 'address' | 'bank';
+    title: string;
+    icon: typeof User;
+    fields: Array<keyof EmployeeFormValues>;
+  }> = [
+    {
+      id: 'personal',
+      title: 'Personal Information',
+      icon: User,
+      fields: [
+        'nik',
+        'full_name',
+        'npwp',
+        'gender',
+        'place_of_birth',
+        'date_of_birth',
+        'marital_status',
+        'nationality',
+        'phone_number',
+        'company_email',
+        'personal_email',
+      ],
+    },
+    {
+      id: 'placement',
+      title: 'Employment & Placement',
+      icon: Briefcase,
+      fields: [
+        'join_date',
+        'employment_type',
+        'employment_status',
+        'branch_id',
+        'department_id',
+        'position_id',
+        'job_level_id',
+        'contract_end_date',
+      ],
+    },
+    {
+      id: 'address',
+      title: 'Address & Emergency Contact',
+      icon: MapPin,
+      fields: [
+        'street_address',
+        'address_city',
+        'address_province',
+        'address_postal_code',
+        'address_country',
+        'emergency_contact_name',
+        'emergency_contact_relationship',
+        'emergency_contact_phone',
+      ],
+    },
+    {
+      id: 'bank',
+      title: 'BPJS & Bank Account',
+      icon: CreditCard,
+      fields: [
+        'bpjs_kesehatan',
+        'bpjs_ketenagakerjaan',
+        'bank_name',
+        'bank_account_number',
+        'bank_account_holder',
+      ],
+    },
+  ];
+
+  const steps = allSteps.filter((step) => {
+    if (formMode === 'placement') return step.id === 'placement';
+    if (formMode === 'edit') return step.id !== 'placement';
+    return true;
+  });
+
+  const activeStepId = steps[activeStep]?.id ?? steps[0]?.id;
+
   const {
     register,
     watch,
     setValue,
+    setError,
+    getValues,
+    trigger,
     handleSubmit,
     formState: { errors },
   } = useForm<EmployeeFormValues>({
     resolver: zodResolver(employeeFormSchema),
+    mode: 'onChange',
+    reValidateMode: 'onChange',
     defaultValues: {
       user_id: initialData?.user_id ?? '',
       employee_number: initialData?.employee_number ?? '',
@@ -197,15 +296,6 @@ export function EmployeeForm({
       personal_email: initialData?.personal_email ?? '',
       company_email: initialData?.company_email ?? '',
       phone_number: initialData?.phone_number ?? '',
-      nik: initialData?.nik ?? '',
-      npwp: initialData?.npwp ?? '',
-      bpjs_kesehatan_number: initialData?.bpjs_kesehatan_number ?? '',
-      bpjs_ketenagakerjaan_number: initialData?.bpjs_ketenagakerjaan_number ?? '',
-      dependents_count: initialData?.dependents_count ?? 0,
-      bank_name: initialData?.bank_account?.bank_name ?? '',
-      bank_account_number: initialData?.bank_account?.account_number ?? '',
-      bank_account_holder: initialData?.bank_account?.account_holder_name ?? '',
-      bank_branch_name: initialData?.bank_account?.branch_name ?? '',
       join_date: initialData?.join_date ?? new Date().toISOString().slice(0, 10),
       employment_type: initialData?.employment_type ?? '',
       employment_status: initialData?.employment_status ?? '',
@@ -218,6 +308,16 @@ export function EmployeeForm({
       contract_start_date: initialData?.contract_start_date ?? '',
       contract_end_date: initialData?.contract_end_date ?? '',
       probation_end_date: initialData?.probation_end_date ?? '',
+      nik: initialData?.nik ?? '',
+      npwp: initialData?.npwp ?? '',
+      bpjs_kesehatan: initialData?.bpjs_kesehatan ?? initialData?.bpjs_kesehatan_number ?? '',
+      bpjs_ketenagakerjaan:
+        initialData?.bpjs_ketenagakerjaan ?? initialData?.bpjs_ketenagakerjaan_number ?? '',
+      bank_name: initialData?.bank_name ?? initialData?.bank_account?.bank_name ?? '',
+      bank_account_number:
+        initialData?.bank_account_number ?? initialData?.bank_account?.account_number ?? '',
+      bank_account_holder:
+        initialData?.bank_account_holder ?? initialData?.bank_account?.account_holder_name ?? '',
       street_address: primaryAddress?.street_address ?? '',
       address_city: primaryAddress?.city ?? '',
       address_province: primaryAddress?.province ?? '',
@@ -233,10 +333,6 @@ export function EmployeeForm({
 
   const selectedDeptId = watch('department_id');
   const selectedPositionId = watch('position_id');
-  const selectedEffectiveDate = watch('effective_date');
-  const isFutureEffectiveDate = Boolean(
-    selectedEffectiveDate && selectedEffectiveDate > new Date().toISOString().slice(0, 10)
-  );
 
   const branchesQuery = useQuery({
     queryKey: ['branches', 'form-lookup'],
@@ -268,12 +364,6 @@ export function EmployeeForm({
     queryFn: async () =>
       (await apiRequest<EmployeeListItem[]>('/employees?per_page=100&is_active=true')).data,
   });
-  const usersQuery = useQuery({
-    queryKey: ['users', 'employee-link-lookup'],
-    queryFn: async () =>
-      (await apiRequest<UserListItem[]>('/users?per_page=100&is_active=true')).data,
-    retry: false,
-  });
 
   const filteredDivisions = (divisionsQuery.data ?? []).filter(
     (d) => !selectedDeptId || d.department_id === selectedDeptId
@@ -287,25 +377,124 @@ export function EmployeeForm({
     }
   }, [selectedPositionId, positionsQuery.data, setValue, initialData]);
 
+  const handleNextStep = async () => {
+    const stepFields = steps[activeStep]?.fields ?? [];
+    if (stepFields.length > 0) {
+      const valid = await trigger(stepFields);
+      if (!valid) return;
+    }
+    if (activeStepId === 'personal') {
+      setIsCheckingUnique(true);
+      try {
+        const vals = getValues();
+        const res = await apiRequest<{
+          valid: boolean;
+          conflicts: Array<{
+            field: 'employee_number' | 'nik' | 'npwp' | 'phone_number';
+            message: string;
+          }>;
+        }>('/employees/check-uniqueness', {
+          method: 'POST',
+          body: {
+            employee_number: vals.employee_number,
+            nik: vals.nik,
+            npwp: vals.npwp,
+            phone_number: vals.phone_number,
+            exclude_id: initialData?.id ?? null,
+          },
+        });
+        if (!res.data.valid && res.data.conflicts.length > 0) {
+          for (const conflict of res.data.conflicts) {
+            setError(conflict.field, { type: 'manual', message: conflict.message });
+          }
+          return;
+        }
+      } catch {
+        // Fallback to server-side submit validation if uniqueness endpoint is unavailable
+      } finally {
+        setIsCheckingUnique(false);
+      }
+    }
+    setActiveStep((prev) => Math.min(steps.length - 1, prev + 1));
+  };
+
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+      {/* Step Tabs */}
+      {steps.length > 1 ? (
+        <div
+          className={cn(
+            'grid gap-2 rounded-2xl border border-slate-200/80 bg-white p-2 sm:grid-cols-2',
+            steps.length === 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-4'
+          )}
+        >
+          {steps.map((step, index) => {
+            const StepIcon = step.icon;
+            const isActive = activeStep === index;
+            const hasStepError = step.fields.some((f) => Boolean(errors[f]));
+            return (
+              <button
+                key={step.title}
+                type="button"
+                onClick={() => setActiveStep(index)}
+                className={cn(
+                  'flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-xs font-medium transition-all',
+                  isActive
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                )}
+              >
+                <span
+                  className={cn(
+                    'flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold',
+                    isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                  )}
+                >
+                  {index + 1}
+                </span>
+                <StepIcon className="h-4 w-4 shrink-0" />
+                <span className="truncate">{step.title}</span>
+                {hasStepError ? (
+                  <span className="ml-auto h-2 w-2 shrink-0 rounded-full bg-rose-400" />
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {activeStepId === 'personal' ? (
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
               <User className="h-4 w-4" />
             </div>
-            <CardTitle>Personal Information</CardTitle>
+            <div>
+              <CardTitle>Personal Information</CardTitle>
+              {initialData?.employee_number ? (
+                <p className="mt-0.5 text-xs font-medium text-slate-500">
+                  Employee Number:{' '}
+                  <span className="font-mono font-semibold text-slate-700">
+                    {initialData.employee_number}
+                  </span>
+                </p>
+              ) : null}
+            </div>
           </div>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <FormField
-            label="Employee Number"
-            htmlFor="employee_number"
-            error={errors.employee_number?.message}
-            required
-          >
-            <Input id="employee_number" placeholder="EMP-0001" {...register('employee_number')} />
+          <FormField label="NIK (KTP)" htmlFor="nik" error={errors.nik?.message} required>
+            <Input
+              id="nik"
+              inputMode="numeric"
+              maxLength={16}
+              placeholder="16-digit NIK"
+              onInput={(e) => {
+                e.currentTarget.value = e.currentTarget.value.replace(/\D/g, '').slice(0, 16);
+              }}
+              {...register('nik')}
+            />
           </FormField>
 
           <FormField
@@ -317,16 +506,32 @@ export function EmployeeForm({
             <Input id="full_name" {...register('full_name')} />
           </FormField>
 
-          <FormField label="Preferred Name" htmlFor="preferred_name">
-            <Input id="preferred_name" {...register('preferred_name')} />
+          <FormField
+            label="Preferred Name"
+            htmlFor="preferred_name"
+            error={errors.preferred_name?.message}
+          >
+            <Input id="preferred_name" placeholder="Optional nickname" {...register('preferred_name')} />
           </FormField>
 
-          <FormField label="Gender" htmlFor="gender">
+          <FormField label="NPWP" htmlFor="npwp" error={errors.npwp?.message} required>
+            <Input
+              id="npwp"
+              inputMode="numeric"
+              placeholder="e.g. 12.345.678.9-012.000"
+              onInput={(e) => {
+                e.currentTarget.value = e.currentTarget.value.replace(/\D/g, '');
+              }}
+              {...register('npwp')}
+            />
+          </FormField>
+
+          <FormField label="Gender" htmlFor="gender" error={errors.gender?.message} required>
             <SearchableSelect
               id="gender"
               value={watch('gender') ?? ''}
               onChange={(val) =>
-                setValue('gender', val as EmployeeFormValues['gender'], {
+                setValue('gender', val, {
                   shouldValidate: true,
                 })
               }
@@ -341,20 +546,24 @@ export function EmployeeForm({
             />
           </FormField>
 
-          <FormField label="Place of Birth" htmlFor="place_of_birth">
+          <FormField label="Place of Birth" htmlFor="place_of_birth" error={errors.place_of_birth?.message} required>
             <Input id="place_of_birth" {...register('place_of_birth')} />
           </FormField>
 
-          <FormField label="Date of Birth" htmlFor="date_of_birth">
-            <Input id="date_of_birth" type="date" {...register('date_of_birth')} />
+          <FormField label="Date of Birth" htmlFor="date_of_birth" error={errors.date_of_birth?.message} required>
+            <DatePicker
+              id="date_of_birth"
+              value={watch('date_of_birth') ?? ''}
+              onChange={(val) => setValue('date_of_birth', val, { shouldValidate: true, shouldDirty: true })}
+            />
           </FormField>
 
-          <FormField label="Marital Status" htmlFor="marital_status">
+          <FormField label="Marital Status" htmlFor="marital_status" error={errors.marital_status?.message} required>
             <SearchableSelect
               id="marital_status"
               value={watch('marital_status') ?? ''}
               onChange={(val) =>
-                setValue('marital_status', val as EmployeeFormValues['marital_status'], {
+                setValue('marital_status', val, {
                   shouldValidate: true,
                 })
               }
@@ -370,18 +579,26 @@ export function EmployeeForm({
             />
           </FormField>
 
-          <FormField label="Nationality" htmlFor="nationality">
+          <FormField label="Nationality" htmlFor="nationality" error={errors.nationality?.message} required>
             <Input id="nationality" {...register('nationality')} />
           </FormField>
 
-          <FormField label="Phone Number" htmlFor="phone_number">
-            <Input id="phone_number" {...register('phone_number')} />
+          <FormField label="Phone Number" htmlFor="phone_number" error={errors.phone_number?.message} required>
+            <Input
+              id="phone_number"
+              inputMode="numeric"
+              onInput={(e) => {
+                e.currentTarget.value = e.currentTarget.value.replace(/\D/g, '');
+              }}
+              {...register('phone_number')}
+            />
           </FormField>
 
           <FormField
             label="Company Email"
             htmlFor="company_email"
             error={errors.company_email?.message}
+            required
           >
             <Input id="company_email" type="email" {...register('company_email')} />
           </FormField>
@@ -390,28 +607,15 @@ export function EmployeeForm({
             label="Personal Email"
             htmlFor="personal_email"
             error={errors.personal_email?.message}
+            required
           >
             <Input id="personal_email" type="email" {...register('personal_email')} />
           </FormField>
-
-          <FormField label="Linked User Account" htmlFor="user_id">
-            <SearchableSelect
-              id="user_id"
-              value={watch('user_id') ?? ''}
-              onChange={(val) => setValue('user_id', val, { shouldValidate: true })}
-              placeholder="None"
-              searchPlaceholder="Search user account..."
-              allowClear
-              options={(usersQuery.data ?? []).map((u) => ({
-                value: u.id,
-                label: u.full_name,
-                description: u.email,
-              }))}
-            />
-          </FormField>
         </CardContent>
       </Card>
+      ) : null}
 
+      {activeStepId === 'placement' ? (
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2.5">
@@ -428,7 +632,11 @@ export function EmployeeForm({
             error={errors.join_date?.message}
             required
           >
-            <Input id="join_date" type="date" {...register('join_date')} />
+            <DatePicker
+              id="join_date"
+              value={watch('join_date') ?? ''}
+              onChange={(val) => setValue('join_date', val, { shouldValidate: true, shouldDirty: true })}
+            />
           </FormField>
 
           <FormField
@@ -596,20 +804,41 @@ export function EmployeeForm({
             />
           </FormField>
 
-          <FormField label="Contract Start Date" htmlFor="contract_start_date">
-            <Input id="contract_start_date" type="date" {...register('contract_start_date')} />
-          </FormField>
-
           <FormField
-            label="Contract End Date"
-            htmlFor="contract_end_date"
+            label="Contract Start & End Date"
+            htmlFor="contract_date_range"
             error={errors.contract_end_date?.message}
           >
-            <Input id="contract_end_date" type="date" {...register('contract_end_date')} />
+            <DateRangePicker
+              id="contract_date_range"
+              value={{
+                startDate: watch('contract_start_date') ?? '',
+                endDate: watch('contract_end_date') ?? '',
+              }}
+              onChange={({ startDate, endDate }) => {
+                setValue('contract_start_date', startDate, {
+                  shouldValidate: true,
+                  shouldDirty: true,
+                });
+                setValue('contract_end_date', endDate, {
+                  shouldValidate: true,
+                  shouldDirty: true,
+                });
+              }}
+              placeholder="Select contract start & end date"
+              allowClear
+              showPresets={false}
+              showDayCount={false}
+            />
           </FormField>
 
           <FormField label="Probation End Date" htmlFor="probation_end_date">
-            <Input id="probation_end_date" type="date" {...register('probation_end_date')} />
+            <DatePicker
+              id="probation_end_date"
+              value={watch('probation_end_date') ?? ''}
+              onChange={(val) => setValue('probation_end_date', val, { shouldValidate: true, shouldDirty: true })}
+              allowClear
+            />
           </FormField>
 
           <FormField
@@ -617,90 +846,28 @@ export function EmployeeForm({
             htmlFor="effective_date"
             hint="Used when employment or organizational attributes change."
           >
-            <Input id="effective_date" type="date" {...register('effective_date')} />
-          </FormField>
-
-          <FormField label="Change Reason" htmlFor="change_reason" className="sm:col-span-2">
-            <Input
-              id="change_reason"
-              placeholder="e.g., Initial onboarding, Annual promotion, Department transfer"
-              {...register('change_reason')}
+            <DatePicker
+              id="effective_date"
+              value={watch('effective_date') ?? ''}
+              onChange={(val) => setValue('effective_date', val, { shouldValidate: true, shouldDirty: true })}
+              allowClear
             />
           </FormField>
 
-          {isFutureEffectiveDate ? (
-            <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs text-amber-900 sm:col-span-2 lg:col-span-3">
-              <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-              <p>
-                <strong>Perubahan Terjadwal (BL-01-03):</strong> Tanggal efektif{' '}
-                <span className="font-mono font-semibold">{selectedEffectiveDate}</span> berada di
-                masa depan. Perubahan akan dijadwalkan dan diterapkan otomatis oleh job harian.
-              </p>
-            </div>
+          {formMode !== 'create' ? (
+            <FormField label="Change Reason" htmlFor="change_reason" className="sm:col-span-2">
+              <Input
+                id="change_reason"
+                placeholder="e.g., Annual promotion, Department transfer, Contract renewal"
+                {...register('change_reason')}
+              />
+            </FormField>
           ) : null}
         </CardContent>
       </Card>
+      ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
-                <ShieldCheck className="h-4 w-4" />
-              </div>
-              <CardTitle>Statutory Identity & BPJS (Encrypted)</CardTitle>
-            </div>
-          </CardHeader>
-          <CardContent className="grid gap-3 sm:grid-cols-2">
-            <FormField
-              label="NIK (16-digit KTP)"
-              htmlFor="nik"
-              error={errors.nik?.message}
-              hint="Unique per tenant (BL-01-01)."
-            >
-              <Input id="nik" placeholder="3171010101900001" maxLength={16} {...register('nik')} />
-            </FormField>
-            <FormField label="NPWP" htmlFor="npwp" error={errors.npwp?.message}>
-              <Input id="npwp" placeholder="09.254.294.3-001.000" {...register('npwp')} />
-            </FormField>
-            <FormField label="BPJS Kesehatan" htmlFor="bpjs_kesehatan_number">
-              <Input id="bpjs_kesehatan_number" placeholder="0001234567890" {...register('bpjs_kesehatan_number')} />
-            </FormField>
-            <FormField label="BPJS Ketenagakerjaan" htmlFor="bpjs_ketenagakerjaan_number">
-              <Input id="bpjs_ketenagakerjaan_number" placeholder="210098765432" {...register('bpjs_ketenagakerjaan_number')} />
-            </FormField>
-            <FormField label="Number of Dependents (Tanggungan)" htmlFor="dependents_count" error={errors.dependents_count?.message}>
-              <Input id="dependents_count" type="number" min={0} max={20} {...register('dependents_count')} />
-            </FormField>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
-                <CreditCard className="h-4 w-4" />
-              </div>
-              <CardTitle>Payroll Bank Account</CardTitle>
-            </div>
-          </CardHeader>
-          <CardContent className="grid gap-3 sm:grid-cols-2">
-            <FormField label="Bank Name" htmlFor="bank_name">
-              <Input id="bank_name" placeholder="BCA, Mandiri, BNI..." {...register('bank_name')} />
-            </FormField>
-            <FormField label="Account Number" htmlFor="bank_account_number">
-              <Input id="bank_account_number" placeholder="1230004567" {...register('bank_account_number')} />
-            </FormField>
-            <FormField label="Account Holder Name" htmlFor="bank_account_holder">
-              <Input id="bank_account_holder" placeholder="Matches legal name" {...register('bank_account_holder')} />
-            </FormField>
-            <FormField label="Bank Branch" htmlFor="bank_branch_name">
-              <Input id="bank_branch_name" placeholder="KCU Jakarta Sudirman" {...register('bank_branch_name')} />
-            </FormField>
-          </CardContent>
-        </Card>
-      </div>
-
+      {activeStepId === 'address' ? (
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
@@ -712,19 +879,26 @@ export function EmployeeForm({
             </div>
           </CardHeader>
           <CardContent className="grid gap-3 sm:grid-cols-2">
-            <FormField label="Street Address" htmlFor="street_address" className="sm:col-span-2">
+            <FormField label="Street Address" htmlFor="street_address" error={errors.street_address?.message} required className="sm:col-span-2">
               <Input id="street_address" {...register('street_address')} />
             </FormField>
-            <FormField label="City" htmlFor="address_city">
+            <FormField label="City" htmlFor="address_city" error={errors.address_city?.message} required>
               <Input id="address_city" {...register('address_city')} />
             </FormField>
-            <FormField label="Province" htmlFor="address_province">
+            <FormField label="Province" htmlFor="address_province" error={errors.address_province?.message} required>
               <Input id="address_province" {...register('address_province')} />
             </FormField>
-            <FormField label="Postal Code" htmlFor="address_postal_code">
-              <Input id="address_postal_code" {...register('address_postal_code')} />
+            <FormField label="Postal Code" htmlFor="address_postal_code" error={errors.address_postal_code?.message} required>
+              <Input
+                id="address_postal_code"
+                inputMode="numeric"
+                onInput={(e) => {
+                  e.currentTarget.value = e.currentTarget.value.replace(/\D/g, '');
+                }}
+                {...register('address_postal_code')}
+              />
             </FormField>
-            <FormField label="Country" htmlFor="address_country">
+            <FormField label="Country" htmlFor="address_country" error={errors.address_country?.message} required>
               <Input id="address_country" {...register('address_country')} />
             </FormField>
           </CardContent>
@@ -740,30 +914,107 @@ export function EmployeeForm({
             </div>
           </CardHeader>
           <CardContent className="grid gap-3">
-            <FormField label="Contact Name" htmlFor="emergency_contact_name">
+            <FormField label="Contact Name" htmlFor="emergency_contact_name" error={errors.emergency_contact_name?.message} required>
               <Input id="emergency_contact_name" {...register('emergency_contact_name')} />
             </FormField>
-            <FormField label="Relationship" htmlFor="emergency_contact_relationship">
+            <FormField label="Relationship" htmlFor="emergency_contact_relationship" error={errors.emergency_contact_relationship?.message} required>
               <Input
                 id="emergency_contact_relationship"
                 placeholder="Spouse, Parent, Sibling"
                 {...register('emergency_contact_relationship')}
               />
             </FormField>
-            <FormField label="Emergency Phone" htmlFor="emergency_contact_phone">
-              <Input id="emergency_contact_phone" {...register('emergency_contact_phone')} />
+            <FormField label="Emergency Phone" htmlFor="emergency_contact_phone" error={errors.emergency_contact_phone?.message} required>
+              <Input
+                id="emergency_contact_phone"
+                inputMode="numeric"
+                onInput={(e) => {
+                  e.currentTarget.value = e.currentTarget.value.replace(/\D/g, '');
+                }}
+                {...register('emergency_contact_phone')}
+              />
             </FormField>
           </CardContent>
         </Card>
       </div>
+      ) : null}
 
-      <div className="sticky bottom-4 z-10 flex items-center justify-end gap-3 rounded-2xl border border-slate-200/80 bg-white/90 px-5 py-3.5 shadow-card backdrop-blur-md">
+      {activeStepId === 'bank' ? (
+      <Card>
+        <CardHeader>
+          <CardTitle>Bank Account & BPJS</CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <FormField label="Bank Name" htmlFor="bank_name" error={errors.bank_name?.message} required>
+            <Input id="bank_name" placeholder="e.g. BCA / Mandiri" {...register('bank_name')} />
+          </FormField>
+          <FormField label="Bank Account Number" htmlFor="bank_account_number" error={errors.bank_account_number?.message} required>
+            <Input
+              id="bank_account_number"
+              inputMode="numeric"
+              onInput={(e) => {
+                e.currentTarget.value = e.currentTarget.value.replace(/\D/g, '');
+              }}
+              {...register('bank_account_number')}
+            />
+          </FormField>
+          <FormField label="Account Holder Name" htmlFor="bank_account_holder" error={errors.bank_account_holder?.message} required>
+            <Input id="bank_account_holder" {...register('bank_account_holder')} />
+          </FormField>
+          <FormField label="BPJS Kesehatan" htmlFor="bpjs_kesehatan" error={errors.bpjs_kesehatan?.message} required>
+            <Input
+              id="bpjs_kesehatan"
+              inputMode="numeric"
+              onInput={(e) => {
+                e.currentTarget.value = e.currentTarget.value.replace(/\D/g, '');
+              }}
+              {...register('bpjs_kesehatan')}
+            />
+          </FormField>
+          <FormField label="BPJS Ketenagakerjaan" htmlFor="bpjs_ketenagakerjaan" error={errors.bpjs_ketenagakerjaan?.message} required>
+            <Input
+              id="bpjs_ketenagakerjaan"
+              inputMode="numeric"
+              onInput={(e) => {
+                e.currentTarget.value = e.currentTarget.value.replace(/\D/g, '');
+              }}
+              {...register('bpjs_ketenagakerjaan')}
+            />
+          </FormField>
+        </CardContent>
+      </Card>
+      ) : null}
+
+      <div className="sticky bottom-4 z-10 flex items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white/90 px-5 py-3.5 shadow-card backdrop-blur-md">
         <Button type="button" variant="outline" onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" disabled={isSubmitting}>
-          {isSubmitting ? 'Saving...' : submitLabel}
-        </Button>
+        <div className="flex items-center gap-2.5">
+          {activeStep > 0 ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setActiveStep((prev) => Math.max(0, prev - 1))}
+            >
+              <ChevronLeft className="h-4 w-4" />
+              Previous
+            </Button>
+          ) : null}
+          {activeStep < steps.length - 1 ? (
+            <Button
+              type="button"
+              disabled={isCheckingUnique}
+              onClick={() => void handleNextStep()}
+            >
+              {isCheckingUnique ? 'Checking...' : 'Next'}
+              <ChevronRight className="h-4 w-4" />
+            </Button>
+          ) : (
+            <Button type="submit" disabled={isSubmitting}>
+              {isSubmitting ? 'Saving...' : submitLabel}
+            </Button>
+          )}
+        </div>
       </div>
     </form>
   );

@@ -7,12 +7,14 @@ import { ToastProvider } from '@/components/ui/toast';
 import { EmployeeListPage } from './EmployeeListPage';
 
 const mockHasPermission = vi.fn();
+const mockPermissionScope = vi.fn();
 const mockApiRequest = vi.fn();
 const mockApiDownload = vi.fn();
 
 vi.mock('@/app/auth-context', () => ({
   useAuth: () => ({
     hasPermission: mockHasPermission,
+    permissionScope: mockPermissionScope,
   }),
 }));
 
@@ -70,12 +72,13 @@ describe('EmployeeListPage (SCR-HR01-01)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockHasPermission.mockReturnValue(true);
+    mockPermissionScope.mockReturnValue('ALL');
     mockApiDownload.mockResolvedValue(undefined);
   });
 
-  it('renders employee list, quick actions, and exports CSV with audit notice (BL-01-05)', async () => {
+  it('renders employee list, quick actions, and exports Excel with audit notice (BL-01-05)', async () => {
     mockApiRequest.mockImplementation(async (path: string) => {
-      if (path.startsWith('/employees')) {
+      if (path === '/employees' || path.startsWith('/employees?')) {
         return {
           success: true,
           data: [sampleEmployee],
@@ -89,12 +92,12 @@ describe('EmployeeListPage (SCR-HR01-01)', () => {
     renderPage();
 
     expect(await screen.findByText('Siti Rahmawati')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Import CSV/i })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Change Approvals/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Import$/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Approvals$/i })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Export CSV/i }));
+    await user.click(screen.getByRole('button', { name: /^Export$/i }));
     await waitFor(() => {
-      expect(mockApiDownload).toHaveBeenCalledWith(expect.stringContaining('/employees/export'), 'employees.csv');
+      expect(mockApiDownload).toHaveBeenCalledWith(expect.stringContaining('/employees/export'), 'employees.xlsx');
     });
   });
 
@@ -106,7 +109,7 @@ describe('EmployeeListPage (SCR-HR01-01)', () => {
 
   it('renders error state when API fails', async () => {
     mockApiRequest.mockImplementation(async (path: string) => {
-      if (path.startsWith('/employees')) throw new Error('Network error');
+      if (path === '/employees' || path.startsWith('/employees?')) throw new Error('Network error');
       return { success: true, data: [] };
     });
     renderPage();
@@ -115,8 +118,9 @@ describe('EmployeeListPage (SCR-HR01-01)', () => {
 
   it('hides create, import, export, and edit actions for read-only users', async () => {
     mockHasPermission.mockImplementation((perm: string) => perm === 'employee.read');
+    mockPermissionScope.mockReturnValue('OWN');
     mockApiRequest.mockImplementation(async (path: string) => {
-      if (path.startsWith('/employees')) {
+      if (path === '/employees' || path.startsWith('/employees?')) {
         return { success: true, data: [sampleEmployee] };
       }
       return { success: true, data: [] };
@@ -124,8 +128,8 @@ describe('EmployeeListPage (SCR-HR01-01)', () => {
     renderPage();
     expect(await screen.findByText('Siti Rahmawati')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Add Employee/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /Import CSV/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Export CSV/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Import$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Export$/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Edit Siti Rahmawati/i })).not.toBeInTheDocument();
   });
 });

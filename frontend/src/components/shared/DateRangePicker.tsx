@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn, formatDateDMY } from '@/lib/utils';
+import { usePopoverPlacement } from './usePopoverPlacement';
 
 export interface DateRangeValue {
   startDate: string; // YYYY-MM-DD
@@ -16,6 +17,9 @@ interface DateRangePickerProps {
   className?: string;
   presetsMode?: 'forward' | 'history';
   placeholder?: string;
+  allowClear?: boolean;
+  showPresets?: boolean;
+  showDayCount?: boolean;
 }
 
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
@@ -54,6 +58,9 @@ export function DateRangePicker({
   className,
   presetsMode = 'forward',
   placeholder = 'Select date range',
+  allowClear = false,
+  showPresets = true,
+  showDayCount = true,
 }: DateRangePickerProps) {
   const [open, setOpen] = useState(false);
   const [pickingEnd, setPickingEnd] = useState(false);
@@ -63,6 +70,8 @@ export function DateRangePicker({
   });
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const placement = usePopoverPlacement(open, containerRef, popoverRef, 340);
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
@@ -181,7 +190,7 @@ export function DateRangePicker({
               : placeholder}
           </span>
         </span>
-        {totalDays > 0 ? (
+        {showDayCount && totalDays > 0 ? (
           <span className="shrink-0 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 tabular-nums">
             {totalDays}d
           </span>
@@ -190,45 +199,51 @@ export function DateRangePicker({
 
       {open ? (
         <div
+          ref={popoverRef}
           role="dialog"
           aria-label="Choose date range"
-          className="absolute left-0 top-full z-50 mt-2 w-[310px] rounded-2xl border border-slate-200 bg-white p-3.5"
+          className={cn(
+            'absolute left-0 z-50 w-[310px] rounded-2xl border border-slate-200 bg-white p-3.5 shadow-lg',
+            placement === 'top' ? 'bottom-full mb-2' : 'top-full mt-2'
+          )}
         >
           {/* Quick Presets */}
-          <div className="mb-3 flex flex-wrap gap-1.5 border-b border-slate-100 pb-2.5">
-            {presetsMode === 'history'
-              ? (
-                  [
-                    { label: 'This Week', kind: 'this_week' },
-                    { label: 'This Month', kind: 'this_month' },
-                    { label: 'This Year', kind: 'this_year' },
-                  ] as const
-                ).map((preset) => (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    onClick={() => applyHistoryPreset(preset.kind)}
-                    className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
-                  >
-                    {preset.label}
-                  </button>
-                ))
-              : [
-                  { label: 'Today', days: 1 },
-                  { label: '3 Days', days: 3 },
-                  { label: '5 Days', days: 5 },
-                  { label: '1 Week', days: 7 },
-                ].map((preset) => (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    onClick={() => applyPreset(preset.days)}
-                    className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-          </div>
+          {showPresets ? (
+            <div className="mb-3 flex flex-wrap gap-1.5 border-b border-slate-100 pb-2.5">
+              {presetsMode === 'history'
+                ? (
+                    [
+                      { label: 'This Week', kind: 'this_week' },
+                      { label: 'This Month', kind: 'this_month' },
+                      { label: 'This Year', kind: 'this_year' },
+                    ] as const
+                  ).map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => applyHistoryPreset(preset.kind)}
+                      className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
+                    >
+                      {preset.label}
+                    </button>
+                  ))
+                : [
+                    { label: 'Today', days: 1 },
+                    { label: '3 Days', days: 3 },
+                    { label: '5 Days', days: 5 },
+                    { label: '1 Week', days: 7 },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => applyPreset(preset.days)}
+                      className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+            </div>
+          ) : null}
 
           {/* Month Header */}
           <div className="mb-2 flex items-center justify-between">
@@ -301,9 +316,23 @@ export function DateRangePicker({
             })}
           </div>
 
-          <p className="mt-2.5 border-t border-slate-100 pt-2 text-[11px] text-slate-400">
-            {pickingEnd ? 'Click an end date to complete range' : 'Click a start date or preset'}
-          </p>
+          <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2 text-[11px] text-slate-400">
+            <span>
+              {pickingEnd ? 'Click an end date to complete range' : 'Click a start date or preset'}
+            </span>
+            {allowClear && hasRange ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onChange({ startDate: '', endDate: '' });
+                  setPickingEnd(false);
+                }}
+                className="font-medium text-rose-600 hover:text-rose-700"
+              >
+                Clear
+              </button>
+            ) : null}
+          </div>
         </div>
       ) : null}
     </div>
