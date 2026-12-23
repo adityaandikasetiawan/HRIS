@@ -39,6 +39,16 @@ import type {
   DocumentOpenResponse,
   DsarRequestType,
   DsarStatus,
+  HolidayItem,
+  HolidayType,
+  LockedPeriodItem,
+  RosterAssignmentItem,
+  ShiftDefinitionItem,
+  ShiftPolicyConfig,
+  ShiftSwapRequestItem,
+  ShiftSwapStatus,
+  WorkdayPattern,
+  WorkdayRuleConfig,
   EmployeeAddressDto,
   EmployeeBankAccountDto,
   EmployeeChangeRequestItem,
@@ -8521,7 +8531,912 @@ export async function handleMockRequest<T>(
     return { success: true, data: hydrateManagedDocument(created, authed) as T };
   }
 
+  // =========================================================================
+  // HR-10: Shift & Roster (SCR-HR10-01 s.d. SCR-HR10-04)
+  // TODO: hapus fallback setelah HRS-100 selesai
+  // =========================================================================
+  if (pathname === '/shifts/definitions' && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'attendance.read');
+    const search = (sp.get('search') ?? '').trim().toLowerCase();
+    const activeParam = sp.get('is_active');
+    let items = [...shiftDefinitionsStore];
+    if (search) {
+      items = items.filter(
+        (s) =>
+          s.code.toLowerCase().includes(search) ||
+          s.name.toLowerCase().includes(search) ||
+          (s.description ?? '').toLowerCase().includes(search)
+      );
+    }
+    if (activeParam === 'true' || activeParam === 'false') {
+      const want = activeParam === 'true';
+      items = items.filter((s) => s.is_active === want);
+    }
+    return { success: true, data: items as T };
+  }
+
+  if (pathname === '/shifts/definitions' && m === 'POST') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.update');
+    if (scope !== 'ALL') {
+      throw new ApiError(403, 'FORBIDDEN', 'Hanya HR/Admin yang dapat menambah definisi shift.');
+    }
+    const p = (body ?? {}) as Partial<ShiftDefinitionItem>;
+    const code = (p.code ?? '').trim().toUpperCase();
+    const name = (p.name ?? '').trim();
+    const startTime = (p.start_time ?? '').trim();
+    const endTime = (p.end_time ?? '').trim();
+    if (!code || !name || !startTime || !endTime) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Kode, nama, jam mulai, dan jam selesai wajib diisi.');
+    }
+    if (shiftDefinitionsStore.some((s) => s.code.toUpperCase() === code)) {
+      throw new ApiError(409, 'DUPLICATE_SHIFT_CODE', `Kode shift "${code}" sudah terdaftar.`);
+    }
+    const breakMinutes = Number(p.break_minutes ?? 60);
+    const isOvernight = Boolean(p.is_overnight);
+    const workHours = computeShiftWorkHours(startTime, endTime, breakMinutes, isOvernight);
+    const created: ShiftDefinitionItem = {
+      id: crypto.randomUUID(),
+      code,
+      name,
+      start_time: startTime,
+      end_time: endTime,
+      break_minutes: breakMinutes,
+      work_hours: workHours,
+      is_overnight: isOvernight,
+      grace_period_minutes: Number(p.grace_period_minutes ?? 10),
+      color: p.color || '#2563EB',
+      is_active: p.is_active ?? true,
+      description: p.description?.trim() || null,
+      updated_at: nowIso(),
+    };
+    shiftDefinitionsStore.unshift(created);
+    pushAudit(authed, 'CREATE_SHIFT_DEFINITION', 'shifts', 'shift_definition', created.id, null, {
+      code: created.code,
+      name: created.name,
+      work_hours: created.work_hours,
+    });
+    return { success: true, data: created as T };
+  }
+
+  const shiftDefMatch = pathname.match(/^\/shifts\/definitions\/([^/]+)$/);
+  if (shiftDefMatch && m === 'PUT') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.update');
+    if (scope !== 'ALL') {
+      throw new ApiError(403, 'FORBIDDEN', 'Hanya HR/Admin yang dapat mengubah definisi shift.');
+    }
+    const target = shiftDefinitionsStore.find((s) => s.id === shiftDefMatch[1]);
+    if (!target) throw new ApiError(404, 'NOT_FOUND', 'Definisi shift tidak ditemukan.');
+    const p = (body ?? {}) as Partial<ShiftDefinitionItem>;
+    const nextCode = p.code ? p.code.trim().toUpperCase() : target.code;
+    if (
+      nextCode !== target.code &&
+      shiftDefinitionsStore.some((s) => s.id !== target.id && s.code.toUpperCase() === nextCode)
+    ) {
+      throw new ApiError(409, 'DUPLICATE_SHIFT_CODE', `Kode shift "${nextCode}" sudah digunakan.`);
+    }
+    target.code = nextCode;
+    if (p.name !== undefined) target.name = p.name.trim();
+    if (p.start_time !== undefined) target.start_time = p.start_time.trim();
+    if (p.end_time !== undefined) target.end_time = p.end_time.trim();
+    if (p.break_minutes !== undefined) target.break_minutes = Number(p.break_minutes);
+    if (p.is_overnight !== undefined) target.is_overnight = Boolean(p.is_overnight);
+    if (p.grace_period_minutes !== undefined) target.grace_period_minutes = Number(p.grace_period_minutes);
+    if (p.color !== undefined) target.color = p.color;
+    if (p.is_active !== undefined) target.is_active = Boolean(p.is_active);
+    if (p.description !== undefined) target.description = p.description?.trim() || null;
+    target.work_hours = computeShiftWorkHours(
+      target.start_time,
+      target.end_time,
+      target.break_minutes,
+      target.is_overnight
+    );
+    target.updated_at = nowIso();
+    pushAudit(authed, 'UPDATE_SHIFT_DEFINITION', 'shifts', 'shift_definition', target.id, null, {
+      code: target.code,
+      is_active: target.is_active,
+    });
+    return { success: true, data: target as T };
+  }
+
+  if (shiftDefMatch && m === 'DELETE') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.update');
+    if (scope !== 'ALL') {
+      throw new ApiError(403, 'FORBIDDEN', 'Hanya HR/Admin yang dapat menonaktifkan definisi shift.');
+    }
+    const target = shiftDefinitionsStore.find((s) => s.id === shiftDefMatch[1]);
+    if (!target) throw new ApiError(404, 'NOT_FOUND', 'Definisi shift tidak ditemukan.');
+    target.is_active = false;
+    target.updated_at = nowIso();
+    pushAudit(authed, 'DEACTIVATE_SHIFT_DEFINITION', 'shifts', 'shift_definition', target.id, null, {
+      code: target.code,
+    });
+    return { success: true, data: target as T };
+  }
+
+  if (pathname === '/shifts/policy' && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'attendance.read');
+    return { success: true, data: { ...shiftPolicyStore } as T };
+  }
+
+  if (pathname === '/shifts/policy' && m === 'PUT') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.update');
+    if (scope !== 'ALL') {
+      throw new ApiError(403, 'FORBIDDEN', 'Hanya HR/Admin yang dapat mengubah kebijakan batas jam kerja.');
+    }
+    const p = (body ?? {}) as Partial<ShiftPolicyConfig>;
+    if (p.max_consecutive_hours !== undefined) {
+      const val = Number(p.max_consecutive_hours);
+      if (val < 4 || val > 24) {
+        throw new ApiError(400, 'VALIDATION_ERROR', 'Batas jam kerja berturut-turut harus antara 4 dan 24 jam.');
+      }
+      shiftPolicyStore.max_consecutive_hours = val;
+    }
+    if (p.max_consecutive_days !== undefined) {
+      shiftPolicyStore.max_consecutive_days = Math.max(1, Math.min(14, Number(p.max_consecutive_days)));
+    }
+    if (p.min_rest_hours_between_shifts !== undefined) {
+      shiftPolicyStore.min_rest_hours_between_shifts = Math.max(
+        4,
+        Math.min(24, Number(p.min_rest_hours_between_shifts))
+      );
+    }
+    shiftPolicyStore.updated_by = authed.full_name;
+    shiftPolicyStore.updated_at = nowIso();
+    pushAudit(authed, 'UPDATE_SHIFT_POLICY', 'shifts', 'shift_policy', 'default', null, { ...shiftPolicyStore });
+    return { success: true, data: { ...shiftPolicyStore } as T };
+  }
+
+  if (pathname === '/shifts/roster' && m === 'GET') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.read');
+    const search = (sp.get('search') ?? '').trim().toLowerCase();
+    const departmentId = sp.get('department_id') ?? '';
+    const branchId = sp.get('branch_id') ?? '';
+    const month = sp.get('month') ?? '';
+    const shiftId = sp.get('shift_id') ?? '';
+    let items = rosterAssignmentsStore
+      .filter((r) => {
+        const emp = employeesStore.find((e) => e.id === r.employee_id);
+        return emp ? isEmployeeInScope(emp, authed, scope) : scope === 'ALL';
+      })
+      .map((r) => hydrateRosterAssignment(r));
+    if (month) items = items.filter((r) => r.work_date.startsWith(month));
+    if (departmentId) items = items.filter((r) => r.department_id === departmentId);
+    if (branchId) items = items.filter((r) => r.branch_id === branchId);
+    if (shiftId) items = items.filter((r) => r.shift_id === shiftId);
+    if (search) {
+      items = items.filter(
+        (r) =>
+          r.employee_name.toLowerCase().includes(search) ||
+          r.employee_number.toLowerCase().includes(search) ||
+          r.shift_code.toLowerCase().includes(search) ||
+          r.shift_name.toLowerCase().includes(search)
+      );
+    }
+    items.sort((a, b) => a.work_date.localeCompare(b.work_date) || a.employee_name.localeCompare(b.employee_name));
+    return { success: true, data: items as T };
+  }
+
+  if (pathname === '/shifts/roster' && m === 'POST') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.update');
+    if (scope === 'OWN') {
+      throw new ApiError(403, 'FORBIDDEN', 'Anda tidak memiliki izin untuk menugaskan roster.');
+    }
+    const p = (body ?? {}) as {
+      employee_id?: string;
+      shift_id?: string;
+      work_date?: string;
+      notes?: string;
+      acknowledge_warning?: boolean;
+    };
+    const emp = employeesStore.find((e) => e.id === p.employee_id);
+    if (!emp) throw new ApiError(404, 'NOT_FOUND', 'Karyawan tidak ditemukan.');
+    if (!isEmployeeInScope(emp, authed, scope)) {
+      throw new ApiError(403, 'FORBIDDEN', 'Karyawan berada di luar cakupan departemen Anda.');
+    }
+    const shift = shiftDefinitionsStore.find((s) => s.id === p.shift_id && s.is_active);
+    if (!shift) throw new ApiError(404, 'NOT_FOUND', 'Definisi shift aktif tidak ditemukan.');
+    const workDate = (p.work_date ?? '').trim();
+    if (!workDate) throw new ApiError(400, 'VALIDATION_ERROR', 'Tanggal penugasan wajib diisi.');
+
+    const periodCode = workDate.slice(0, 7);
+    if (lockedPeriodsStore.some((lp) => lp.period === periodCode)) {
+      throw new ApiError(
+        409,
+        'PERIOD_LOCKED',
+        `Periode ${periodCode} sudah terkunci. Perubahan roster tidak diizinkan untuk periode terkunci (BL-10-04).`
+      );
+    }
+
+    const warningMsg = evaluateConsecutiveHoursWarning(emp.id, workDate, shift);
+    if (warningMsg && !p.acknowledge_warning) {
+      throw new ApiError(422, 'CONSECUTIVE_HOURS_WARNING', warningMsg, {
+        warning_message: warningMsg,
+        max_consecutive_hours: shiftPolicyStore.max_consecutive_hours,
+        max_consecutive_days: shiftPolicyStore.max_consecutive_days,
+      });
+    }
+
+    const existing = rosterAssignmentsStore.find(
+      (r) => r.employee_id === emp.id && r.work_date === workDate
+    );
+    if (existing) {
+      existing.shift_id = shift.id;
+      existing.notes = p.notes?.trim() || null;
+      existing.consecutive_hours_warning = Boolean(warningMsg);
+      existing.warning_message = warningMsg;
+      existing.updated_at = nowIso();
+      pushAudit(authed, 'UPDATE_ROSTER_ASSIGNMENT', 'shifts', 'roster', existing.id, null, {
+        employee_id: emp.id,
+        work_date: workDate,
+        shift_code: shift.code,
+        consecutive_hours_warning: existing.consecutive_hours_warning,
+      });
+      return { success: true, data: hydrateRosterAssignment(existing) as T };
+    }
+
+    const created: MockRosterRecord = {
+      id: crypto.randomUUID(),
+      employee_id: emp.id,
+      work_date: workDate,
+      shift_id: shift.id,
+      consecutive_hours_warning: Boolean(warningMsg),
+      warning_message: warningMsg,
+      notes: p.notes?.trim() || null,
+      updated_at: nowIso(),
+    };
+    rosterAssignmentsStore.unshift(created);
+    pushAudit(authed, 'ASSIGN_ROSTER', 'shifts', 'roster', created.id, null, {
+      employee_id: emp.id,
+      work_date: workDate,
+      shift_code: shift.code,
+      consecutive_hours_warning: created.consecutive_hours_warning,
+    });
+    return { success: true, data: hydrateRosterAssignment(created) as T };
+  }
+
+  const rosterDelMatch = pathname.match(/^\/shifts\/roster\/([^/]+)$/);
+  if (rosterDelMatch && m === 'DELETE') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.update');
+    if (scope === 'OWN') throw new ApiError(403, 'FORBIDDEN', 'Tidak memiliki izin menghapus roster.');
+    const idx = rosterAssignmentsStore.findIndex((r) => r.id === rosterDelMatch[1]);
+    if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Penugasan roster tidak ditemukan.');
+    const rec = rosterAssignmentsStore[idx]!;
+    if (lockedPeriodsStore.some((lp) => lp.period === rec.work_date.slice(0, 7))) {
+      throw new ApiError(409, 'PERIOD_LOCKED', 'Penugasan pada periode terkunci tidak dapat dihapus.');
+    }
+    rosterAssignmentsStore.splice(idx, 1);
+    pushAudit(authed, 'DELETE_ROSTER', 'shifts', 'roster', rec.id, null, { work_date: rec.work_date });
+    return { success: true, data: { id: rec.id } as T };
+  }
+
+  if (pathname === '/shifts/swaps' && m === 'GET') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.read');
+    const statusFilter = sp.get('status') ?? '';
+    let items = shiftSwapRequestsStore
+      .filter((sw) => {
+        if (scope === 'ALL') return true;
+        const reqEmp = employeesStore.find((e) => e.id === sw.requester_employee_id);
+        const tgtEmp = employeesStore.find((e) => e.id === sw.target_employee_id);
+        if (scope === 'OWN') {
+          return (
+            sw.requester_employee_id === authed.employee_id ||
+            sw.target_employee_id === authed.employee_id
+          );
+        }
+        return (
+          (reqEmp ? isEmployeeInScope(reqEmp, authed, scope) : false) ||
+          (tgtEmp ? isEmployeeInScope(tgtEmp, authed, scope) : false)
+        );
+      })
+      .map((sw) => hydrateShiftSwap(sw));
+    if (statusFilter) items = items.filter((sw) => sw.status === statusFilter);
+    return { success: true, data: items as T };
+  }
+
+  if (pathname === '/shifts/swaps' && m === 'POST') {
+    const authed = requireAuth();
+    requirePermission(authed, 'attendance.create');
+    const p = (body ?? {}) as {
+      requester_roster_id?: string;
+      target_roster_id?: string;
+      reason?: string;
+    };
+    const reqRoster = rosterAssignmentsStore.find((r) => r.id === p.requester_roster_id);
+    const tgtRoster = rosterAssignmentsStore.find((r) => r.id === p.target_roster_id);
+    if (!reqRoster || !tgtRoster) {
+      throw new ApiError(404, 'NOT_FOUND', 'Jadwal roster asal atau tujuan tidak ditemukan.');
+    }
+    if (reqRoster.employee_id === tgtRoster.employee_id) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Tukar shift harus dilakukan dengan rekan kerja yang berbeda.');
+    }
+    if (
+      lockedPeriodsStore.some(
+        (lp) => lp.period === reqRoster.work_date.slice(0, 7) || lp.period === tgtRoster.work_date.slice(0, 7)
+      )
+    ) {
+      throw new ApiError(409, 'PERIOD_LOCKED', 'Tidak dapat mengajukan tukar shift pada periode yang sudah terkunci.');
+    }
+    const reason = (p.reason ?? '').trim();
+    if (!reason) throw new ApiError(400, 'VALIDATION_ERROR', 'Alasan tukar shift wajib diisi.');
+    const created: MockShiftSwapRecord = {
+      id: crypto.randomUUID(),
+      requester_employee_id: reqRoster.employee_id,
+      requester_roster_id: reqRoster.id,
+      target_employee_id: tgtRoster.employee_id,
+      target_roster_id: tgtRoster.id,
+      reason,
+      status: 'PENDING',
+      reviewed_by_name: null,
+      reviewed_at: null,
+      review_notes: null,
+      created_at: nowIso(),
+    };
+    shiftSwapRequestsStore.unshift(created);
+    pushAudit(authed, 'CREATE_SHIFT_SWAP', 'shifts', 'shift_swap', created.id, null, {
+      requester_roster_id: reqRoster.id,
+      target_roster_id: tgtRoster.id,
+    });
+    return { success: true, data: hydrateShiftSwap(created) as T };
+  }
+
+  const swapDecisionMatch = pathname.match(/^\/shifts\/swaps\/([^/]+)\/decision$/);
+  if (swapDecisionMatch && m === 'PATCH') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.update');
+    if (scope === 'OWN') {
+      throw new ApiError(
+        403,
+        'FORBIDDEN',
+        'Persetujuan tukar shift memerlukan peran Manager/HR (BL-10-02).'
+      );
+    }
+    const swap = shiftSwapRequestsStore.find((s) => s.id === swapDecisionMatch[1]);
+    if (!swap) throw new ApiError(404, 'NOT_FOUND', 'Permintaan tukar shift tidak ditemukan.');
+    if (swap.status !== 'PENDING') {
+      throw new ApiError(409, 'ALREADY_PROCESSED', 'Permintaan tukar shift sudah diproses sebelumnya.');
+    }
+    const p = (body ?? {}) as { decision?: 'APPROVED' | 'REJECTED'; review_notes?: string };
+    if (p.decision !== 'APPROVED' && p.decision !== 'REJECTED') {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Keputusan harus APPROVED atau REJECTED.');
+    }
+    swap.status = p.decision;
+    swap.reviewed_by_name = authed.full_name;
+    swap.reviewed_at = nowIso();
+    swap.review_notes = p.review_notes?.trim() || null;
+
+    // BL-10-02: Roster berubah secara otomatis setelah disetujui MGR
+    if (p.decision === 'APPROVED') {
+      const reqRoster = rosterAssignmentsStore.find((r) => r.id === swap.requester_roster_id);
+      const tgtRoster = rosterAssignmentsStore.find((r) => r.id === swap.target_roster_id);
+      if (reqRoster && tgtRoster) {
+        const tempShiftId = reqRoster.shift_id;
+        reqRoster.shift_id = tgtRoster.shift_id;
+        tgtRoster.shift_id = tempShiftId;
+        reqRoster.notes = `Tukar shift disetujui (${authed.full_name})`;
+        tgtRoster.notes = `Tukar shift disetujui (${authed.full_name})`;
+        reqRoster.updated_at = nowIso();
+        tgtRoster.updated_at = nowIso();
+      }
+    }
+    pushAudit(authed, `SHIFT_SWAP_${p.decision}`, 'shifts', 'shift_swap', swap.id, null, {
+      decision: p.decision,
+      review_notes: swap.review_notes,
+    });
+    return { success: true, data: hydrateShiftSwap(swap) as T };
+  }
+
+  if (pathname === '/shifts/holidays' && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'attendance.read');
+    const year = sp.get('year') ?? '';
+    const type = sp.get('type') ?? '';
+    let items = holidaysStore.map((h) => hydrateHoliday(h));
+    if (year) items = items.filter((h) => h.date.startsWith(year));
+    if (type) items = items.filter((h) => h.type === type);
+    items.sort((a, b) => a.date.localeCompare(b.date));
+    return { success: true, data: items as T };
+  }
+
+  if (pathname === '/shifts/holidays' && m === 'POST') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.update');
+    if (scope !== 'ALL') {
+      throw new ApiError(403, 'FORBIDDEN', 'Hanya HR/Admin yang dapat menambah hari libur.');
+    }
+    const p = (body ?? {}) as Partial<HolidayItem>;
+    const date = (p.date ?? '').trim();
+    const name = (p.name ?? '').trim();
+    if (!date || !name) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Tanggal dan nama hari libur wajib diisi.');
+    }
+    const periodCode = date.slice(0, 7);
+    if (lockedPeriodsStore.some((lp) => lp.period === periodCode)) {
+      throw new ApiError(
+        409,
+        'LOCKED_PERIOD_PROTECTED',
+        `Periode ${periodCode} sudah terkunci. Perubahan kalender tidak dapat mengubah hasil periode terkunci (BL-10-04).`
+      );
+    }
+    if (holidaysStore.some((h) => h.date === date)) {
+      throw new ApiError(409, 'DUPLICATE_HOLIDAY_DATE', `Tanggal ${date} sudah terdaftar sebagai hari libur.`);
+    }
+    const created: MockHolidayRecord = {
+      id: crypto.randomUUID(),
+      date,
+      name,
+      type: (p.type as HolidayType) || 'COMPANY',
+      applies_to_leave: p.applies_to_leave ?? true,
+      applies_to_overtime: p.applies_to_overtime ?? true,
+      applies_to_workday: p.applies_to_workday ?? true,
+      description: p.description?.trim() || null,
+      created_at: nowIso(),
+      updated_at: nowIso(),
+    };
+    holidaysStore.push(created);
+    pushAudit(authed, 'CREATE_HOLIDAY', 'shifts', 'holiday', created.id, null, {
+      date: created.date,
+      name: created.name,
+      type: created.type,
+    });
+    return { success: true, data: hydrateHoliday(created) as T };
+  }
+
+  const holidayMatch = pathname.match(/^\/shifts\/holidays\/([^/]+)$/);
+  if (holidayMatch && m === 'DELETE') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.update');
+    if (scope !== 'ALL') {
+      throw new ApiError(403, 'FORBIDDEN', 'Hanya HR/Admin yang dapat menghapus hari libur.');
+    }
+    const idx = holidaysStore.findIndex((h) => h.id === holidayMatch[1]);
+    if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Hari libur tidak ditemukan.');
+    const target = holidaysStore[idx]!;
+    const periodCode = target.date.slice(0, 7);
+    if (lockedPeriodsStore.some((lp) => lp.period === periodCode)) {
+      throw new ApiError(
+        409,
+        'LOCKED_PERIOD_PROTECTED',
+        `Periode ${periodCode} sudah terkunci. Hari libur pada periode terkunci tidak dapat dihapus agar hasil periode terkunci tetap utuh (BL-10-04).`
+      );
+    }
+    holidaysStore.splice(idx, 1);
+    pushAudit(authed, 'DELETE_HOLIDAY', 'shifts', 'holiday', target.id, null, {
+      date: target.date,
+      name: target.name,
+    });
+    return { success: true, data: { id: target.id } as T };
+  }
+
+  if (pathname === '/shifts/workday-rules' && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'attendance.read');
+    return { success: true, data: { ...workdayRuleStore } as T };
+  }
+
+  if (pathname === '/shifts/workday-rules' && m === 'PUT') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.update');
+    if (scope !== 'ALL') {
+      throw new ApiError(403, 'FORBIDDEN', 'Hanya HR/Admin yang dapat mengubah aturan hari kerja.');
+    }
+    const p = (body ?? {}) as Partial<WorkdayRuleConfig>;
+    if (p.pattern) workdayRuleStore.pattern = p.pattern as WorkdayPattern;
+    if (Array.isArray(p.working_days) && p.working_days.length > 0) {
+      workdayRuleStore.working_days = p.working_days;
+    }
+    if (p.standard_hours_per_day !== undefined) {
+      workdayRuleStore.standard_hours_per_day = Number(p.standard_hours_per_day);
+    }
+    if (p.holiday_overtime_multiplier !== undefined) {
+      workdayRuleStore.holiday_overtime_multiplier = Number(p.holiday_overtime_multiplier);
+    }
+    if (p.exclude_holidays_from_leave !== undefined) {
+      workdayRuleStore.exclude_holidays_from_leave = Boolean(p.exclude_holidays_from_leave);
+    }
+    workdayRuleStore.updated_by = authed.full_name;
+    workdayRuleStore.updated_at = nowIso();
+    pushAudit(authed, 'UPDATE_WORKDAY_RULES', 'shifts', 'workday_rules', 'default', null, {
+      ...workdayRuleStore,
+    });
+    return { success: true, data: { ...workdayRuleStore } as T };
+  }
+
+  if (pathname === '/shifts/locked-periods' && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'attendance.read');
+    return { success: true, data: [...lockedPeriodsStore] as T };
+  }
+
   throw new ApiError(404, 'NOT_FOUND', `Mock route not implemented: ${m} ${pathname}`);
+}
+
+// =========================================================================
+// In-memory stores & helpers for HR-10 Shift & Roster fallback
+// TODO: hapus fallback setelah HRS-100 selesai
+// =========================================================================
+interface MockRosterRecord {
+  id: string;
+  employee_id: string;
+  work_date: string;
+  shift_id: string;
+  consecutive_hours_warning: boolean;
+  warning_message: string | null;
+  notes: string | null;
+  updated_at: string;
+}
+
+interface MockShiftSwapRecord {
+  id: string;
+  requester_employee_id: string;
+  requester_roster_id: string;
+  target_employee_id: string;
+  target_roster_id: string;
+  reason: string;
+  status: ShiftSwapStatus;
+  reviewed_by_name: string | null;
+  reviewed_at: string | null;
+  review_notes: string | null;
+  created_at: string;
+}
+
+interface MockHolidayRecord {
+  id: string;
+  date: string;
+  name: string;
+  type: HolidayType;
+  applies_to_leave: boolean;
+  applies_to_overtime: boolean;
+  applies_to_workday: boolean;
+  description: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+function computeShiftWorkHours(
+  startTime: string,
+  endTime: string,
+  breakMinutes: number,
+  isOvernight: boolean
+): number {
+  const [sh = 0, sm = 0] = startTime.split(':').map(Number);
+  const [eh = 0, em = 0] = endTime.split(':').map(Number);
+  let startTotal = sh * 60 + sm;
+  let endTotal = eh * 60 + em;
+  if (isOvernight || endTotal <= startTotal) {
+    endTotal += 24 * 60;
+  }
+  const netMinutes = Math.max(0, endTotal - startTotal - breakMinutes);
+  return Math.round((netMinutes / 60) * 10) / 10;
+}
+
+const shiftPolicyStore: ShiftPolicyConfig = {
+  max_consecutive_hours: 12,
+  max_consecutive_days: 6,
+  min_rest_hours_between_shifts: 11,
+  updated_by: 'System Admin',
+  updated_at: '2026-11-01T08:00:00.000Z',
+};
+
+const shiftDefinitionsStore: ShiftDefinitionItem[] = [
+  {
+    id: 'shift-reg-01',
+    code: 'REG-08',
+    name: 'Regular Office',
+    start_time: '08:00',
+    end_time: '17:00',
+    break_minutes: 60,
+    work_hours: 8,
+    is_overnight: false,
+    grace_period_minutes: 15,
+    color: '#2563EB',
+    is_active: true,
+    description: 'Jam kerja standar kantor pusat dan cabang',
+    updated_at: '2026-11-01T08:00:00.000Z',
+  },
+  {
+    id: 'shift-pagi-02',
+    code: 'OPS-P1',
+    name: 'Shift Pagi Operasional',
+    start_time: '06:00',
+    end_time: '14:00',
+    break_minutes: 30,
+    work_hours: 7.5,
+    is_overnight: false,
+    grace_period_minutes: 10,
+    color: '#0D9488',
+    is_active: true,
+    description: 'Shift pagi layanan & operasional',
+    updated_at: '2026-11-01T08:00:00.000Z',
+  },
+  {
+    id: 'shift-sore-03',
+    code: 'OPS-S2',
+    name: 'Shift Siang / Sore',
+    start_time: '14:00',
+    end_time: '22:00',
+    break_minutes: 30,
+    work_hours: 7.5,
+    is_overnight: false,
+    grace_period_minutes: 10,
+    color: '#D97706',
+    is_active: true,
+    description: 'Shift siang hingga malam operasional',
+    updated_at: '2026-11-01T08:00:00.000Z',
+  },
+  {
+    id: 'shift-malam-04',
+    code: 'OPS-M3',
+    name: 'Shift Malam (Overnight)',
+    start_time: '22:00',
+    end_time: '06:00',
+    break_minutes: 30,
+    work_hours: 7.5,
+    is_overnight: true,
+    grace_period_minutes: 10,
+    color: '#7C3AED',
+    is_active: true,
+    description: 'Shift malam lintas hari untuk tim NOC & operasional 24/7',
+    updated_at: '2026-11-01T08:00:00.000Z',
+  },
+  {
+    id: 'shift-ext-05',
+    code: 'EXT-14',
+    name: 'Shift Extended 14 Jam',
+    start_time: '07:00',
+    end_time: '22:00',
+    break_minutes: 60,
+    work_hours: 14,
+    is_overnight: false,
+    grace_period_minutes: 10,
+    color: '#DC2626',
+    is_active: true,
+    description: 'Shift siaga khusus (melebihi batas 12 jam berturut-turut — memicu peringatan BL-10-01)',
+    updated_at: '2026-11-01T08:00:00.000Z',
+  },
+];
+
+const lockedPeriodsStore: LockedPeriodItem[] = [
+  {
+    period: '2026-11',
+    label: 'November 2026',
+    locked_at: '2026-12-01T09:00:00.000Z',
+    locked_by: 'HR Manager',
+    snapshot_holiday_count: 1,
+    snapshot_workdays: 20,
+  },
+];
+
+const workdayRuleStore: WorkdayRuleConfig = {
+  pattern: 'FIVE_DAY',
+  working_days: [1, 2, 3, 4, 5],
+  standard_hours_per_day: 8,
+  holiday_overtime_multiplier: 3.0,
+  exclude_holidays_from_leave: true,
+  updated_by: 'HR Manager',
+  updated_at: '2026-11-01T08:00:00.000Z',
+};
+
+const holidaysStore: MockHolidayRecord[] = [
+  {
+    id: 'hol-2026-11-10',
+    date: '2026-11-10',
+    name: 'Hari Pahlawan (Contoh Periode Terkunci)',
+    type: 'COMPANY',
+    applies_to_leave: true,
+    applies_to_overtime: true,
+    applies_to_workday: true,
+    description: 'Libur perusahaan pada periode November 2026 yang telah terkunci.',
+    created_at: '2026-10-01T08:00:00.000Z',
+    updated_at: '2026-10-01T08:00:00.000Z',
+  },
+  {
+    id: 'hol-2026-12-25',
+    date: '2026-12-25',
+    name: 'Hari Raya Natal',
+    type: 'NATIONAL',
+    applies_to_leave: true,
+    applies_to_overtime: true,
+    applies_to_workday: true,
+    description: 'Hari Libur Nasional sesuai SKB 3 Menteri.',
+    created_at: '2026-01-05T08:00:00.000Z',
+    updated_at: '2026-01-05T08:00:00.000Z',
+  },
+  {
+    id: 'hol-2026-12-26',
+    date: '2026-12-26',
+    name: 'Cuti Bersama Natal',
+    type: 'JOINT_LEAVE',
+    applies_to_leave: true,
+    applies_to_overtime: true,
+    applies_to_workday: true,
+    description: 'Cuti bersama resmi pemerintah.',
+    created_at: '2026-01-05T08:00:00.000Z',
+    updated_at: '2026-01-05T08:00:00.000Z',
+  },
+  {
+    id: 'hol-2027-01-01',
+    date: '2027-01-01',
+    name: 'Tahun Baru 2027 Masehi',
+    type: 'NATIONAL',
+    applies_to_leave: true,
+    applies_to_overtime: true,
+    applies_to_workday: true,
+    description: 'Hari Libur Nasional Tahun Baru.',
+    created_at: '2026-11-15T08:00:00.000Z',
+    updated_at: '2026-11-15T08:00:00.000Z',
+  },
+];
+
+const rosterAssignmentsStore: MockRosterRecord[] = [
+  {
+    id: 'ros-001',
+    employee_id: '40000000-0000-4000-8000-000000000003',
+    work_date: '2026-12-23',
+    shift_id: 'shift-pagi-02',
+    consecutive_hours_warning: false,
+    warning_message: null,
+    notes: 'Jadwal operasional pekan ke-4',
+    updated_at: '2026-12-15T08:00:00.000Z',
+  },
+  {
+    id: 'ros-002',
+    employee_id: '40000000-0000-4000-8000-000000000004',
+    work_date: '2026-12-23',
+    shift_id: 'shift-sore-03',
+    consecutive_hours_warning: false,
+    warning_message: null,
+    notes: 'Jadwal operasional pekan ke-4',
+    updated_at: '2026-12-15T08:00:00.000Z',
+  },
+  {
+    id: 'ros-003',
+    employee_id: '40000000-0000-4000-8000-000000000005',
+    work_date: '2026-12-24',
+    shift_id: 'shift-ext-05',
+    consecutive_hours_warning: true,
+    warning_message: 'Durasi shift 14 jam melebihi batas maksimal 12 jam kerja berturut-turut (BL-10-01).',
+    notes: 'Siaga akhir tahun (dikonfirmasi)',
+    updated_at: '2026-12-16T08:00:00.000Z',
+  },
+  {
+    id: 'ros-004',
+    employee_id: '40000000-0000-4000-8000-000000000003',
+    work_date: '2026-12-24',
+    shift_id: 'shift-reg-01',
+    consecutive_hours_warning: false,
+    warning_message: null,
+    notes: null,
+    updated_at: '2026-12-15T08:00:00.000Z',
+  },
+];
+
+const shiftSwapRequestsStore: MockShiftSwapRecord[] = [
+  {
+    id: 'swap-001',
+    requester_employee_id: '40000000-0000-4000-8000-000000000003',
+    requester_roster_id: 'ros-001',
+    target_employee_id: '40000000-0000-4000-8000-000000000004',
+    target_roster_id: 'ros-002',
+    reason: 'Ada keperluan keluarga di pagi hari, sudah sepakat bertukar ke shift siang.',
+    status: 'PENDING',
+    reviewed_by_name: null,
+    reviewed_at: null,
+    review_notes: null,
+    created_at: '2026-12-20T09:15:00.000Z',
+  },
+];
+
+function evaluateConsecutiveHoursWarning(
+  employeeId: string,
+  workDate: string,
+  shift: ShiftDefinitionItem
+): string | null {
+  if (shift.work_hours > shiftPolicyStore.max_consecutive_hours) {
+    return `Durasi shift ${shift.work_hours} jam melebihi batas maksimal ${shiftPolicyStore.max_consecutive_hours} jam kerja berturut-turut (BL-10-01).`;
+  }
+  // Check adjacent previous day overnight -> morning back-to-back
+  const prevDate = shiftIsoDate(workDate, -1);
+  const prevRoster = rosterAssignmentsStore.find(
+    (r) => r.employee_id === employeeId && r.work_date === prevDate
+  );
+  if (prevRoster) {
+    const prevShift = shiftDefinitionsStore.find((s) => s.id === prevRoster.shift_id);
+    if (prevShift && prevShift.is_overnight && !shift.is_overnight) {
+      const combined = Math.round((prevShift.work_hours + shift.work_hours) * 10) / 10;
+      if (combined > shiftPolicyStore.max_consecutive_hours) {
+        return `Kombinasi shift malam sebelumnya (${prevShift.code}) dan shift ini (${shift.code}) mencapai ${combined} jam berturut-turut, melebihi batas ${shiftPolicyStore.max_consecutive_hours} jam (BL-10-01).`;
+      }
+    }
+  }
+  return null;
+}
+
+function hydrateRosterAssignment(rec: MockRosterRecord): RosterAssignmentItem {
+  const emp = employeesStore.find((e) => e.id === rec.employee_id);
+  const dept = departmentsStore.find((d) => d.id === emp?.department_id);
+  const branch = branchesStore.find((b) => b.id === emp?.branch_id);
+  const shift = shiftDefinitionsStore.find((s) => s.id === rec.shift_id);
+  const holiday = holidaysStore.find((h) => h.date === rec.work_date);
+  const periodLocked = lockedPeriodsStore.some((lp) => lp.period === rec.work_date.slice(0, 7));
+  return {
+    id: rec.id,
+    employee_id: rec.employee_id,
+    employee_number: emp?.employee_number ?? '-',
+    employee_name: emp?.full_name ?? 'Unknown Employee',
+    department_id: emp?.department_id ?? '',
+    department_name: dept?.department_name ?? '-',
+    branch_id: emp?.branch_id ?? '',
+    branch_name: branch?.branch_name ?? '-',
+    work_date: rec.work_date,
+    shift_id: rec.shift_id,
+    shift_code: shift?.code ?? '-',
+    shift_name: shift?.name ?? 'Unknown Shift',
+    start_time: shift?.start_time ?? '08:00',
+    end_time: shift?.end_time ?? '17:00',
+    work_hours: shift?.work_hours ?? 8,
+    shift_color: shift?.color ?? '#2563EB',
+    consecutive_hours_warning: rec.consecutive_hours_warning,
+    warning_message: rec.warning_message,
+    is_holiday: Boolean(holiday),
+    holiday_name: holiday?.name ?? null,
+    period_locked: periodLocked,
+    notes: rec.notes,
+    updated_at: rec.updated_at,
+  };
+}
+
+function hydrateShiftSwap(rec: MockShiftSwapRecord): ShiftSwapRequestItem {
+  const reqEmp = employeesStore.find((e) => e.id === rec.requester_employee_id);
+  const reqDept = departmentsStore.find((d) => d.id === reqEmp?.department_id);
+  const tgtEmp = employeesStore.find((e) => e.id === rec.target_employee_id);
+  const reqRoster = rosterAssignmentsStore.find((r) => r.id === rec.requester_roster_id);
+  const tgtRoster = rosterAssignmentsStore.find((r) => r.id === rec.target_roster_id);
+  const reqShift = shiftDefinitionsStore.find((s) => s.id === reqRoster?.shift_id);
+  const tgtShift = shiftDefinitionsStore.find((s) => s.id === tgtRoster?.shift_id);
+  return {
+    id: rec.id,
+    requester_employee_id: rec.requester_employee_id,
+    requester_name: reqEmp?.full_name ?? 'Unknown Employee',
+    requester_number: reqEmp?.employee_number ?? '-',
+    requester_department_name: reqDept?.department_name ?? '-',
+    requester_roster_id: rec.requester_roster_id,
+    requester_date: reqRoster?.work_date ?? '-',
+    requester_shift_code: reqShift?.code ?? '-',
+    requester_shift_name: reqShift?.name ?? '-',
+    target_employee_id: rec.target_employee_id,
+    target_name: tgtEmp?.full_name ?? 'Unknown Employee',
+    target_number: tgtEmp?.employee_number ?? '-',
+    target_roster_id: rec.target_roster_id,
+    target_date: tgtRoster?.work_date ?? '-',
+    target_shift_code: tgtShift?.code ?? '-',
+    target_shift_name: tgtShift?.name ?? '-',
+    reason: rec.reason,
+    status: rec.status,
+    reviewed_by_name: rec.reviewed_by_name,
+    reviewed_at: rec.reviewed_at,
+    review_notes: rec.review_notes,
+    created_at: rec.created_at,
+  };
+}
+
+function hydrateHoliday(rec: MockHolidayRecord): HolidayItem {
+  const periodCode = rec.date.slice(0, 7);
+  const locked = lockedPeriodsStore.find((lp) => lp.period === periodCode);
+  return {
+    ...rec,
+    is_in_locked_period: Boolean(locked),
+    locked_period_code: locked?.period ?? null,
+  };
 }
 
 // In-memory stores & helpers for HR-04 Document Management fallback

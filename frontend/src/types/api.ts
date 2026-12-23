@@ -1248,3 +1248,119 @@ export interface ExpiringDocumentsSummary {
   within_90_days: number;
   items: ManagedDocumentItem[];
 }
+
+// HR-10: Shift & Roster (HRS-101 / Parent HRS-18)
+export interface ShiftDefinitionItem {
+  id: string;
+  code: string;
+  name: string;
+  start_time: string;
+  end_time: string;
+  break_minutes: number;
+  work_hours: number;
+  is_overnight: boolean;
+  grace_period_minutes: number;
+  color: string;
+  is_active: boolean;
+  description: string | null;
+  updated_at: string;
+}
+
+export interface ShiftPolicyConfig {
+  max_consecutive_hours: number;
+  max_consecutive_days: number;
+  min_rest_hours_between_shifts: number;
+  updated_by: string;
+  updated_at: string;
+}
+
+export interface RosterAssignmentItem {
+  id: string;
+  employee_id: string;
+  employee_number: string;
+  employee_name: string;
+  department_id: string;
+  department_name: string;
+  branch_id: string;
+  branch_name: string;
+  work_date: string;
+  shift_id: string;
+  shift_code: string;
+  shift_name: string;
+  start_time: string;
+  end_time: string;
+  work_hours: number;
+  shift_color: string;
+  consecutive_hours_warning: boolean;
+  warning_message: string | null;
+  is_holiday: boolean;
+  holiday_name: string | null;
+  period_locked: boolean;
+  notes: string | null;
+  updated_at: string;
+}
+
+export type ShiftSwapStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export interface ShiftSwapRequestItem {
+  id: string;
+  requester_employee_id: string;
+  requester_name: string;
+  requester_number: string;
+  requester_department_name: string;
+  requester_roster_id: string;
+  requester_date: string;
+  requester_shift_code: string;
+  requester_shift_name: string;
+  target_employee_id: string;
+  target_name: string;
+  target_number: string;
+  target_roster_id: string;
+  target_date: string;
+  target_shift_code: string;
+  target_shift_name: string;
+  reason: string;
+  status: ShiftSwapStatus;
+  reviewed_by_name: string | null;
+  reviewed_at: string | null;
+  review_notes: string | null;
+  created_at: string;
+}
+
+export type HolidayType = 'NATIONAL' | 'JOINT_LEAVE' | 'COMPANY';
+
+export interface HolidayItem {
+  id: string;
+  date: string;
+  name: string;
+  type: HolidayType;
+  applies_to_leave: boolean;
+  applies_to_overtime: boolean;
+  applies_to_workday: boolean;
+  description: string | null;
+  is_in_locked_period: boolean;
+  locked_period_code: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type WorkdayPattern = 'FIVE_DAY' | 'SIX_DAY' | 'CUSTOM';
+
+export interface WorkdayRuleConfig {
+  pattern: WorkdayPattern;
+  working_days: number[];
+  standard_hours_per_day: number;
+  holiday_overtime_multiplier: number;
+  exclude_holidays_from_leave: boolean;
+  updated_by: string;
+  updated_at: string;
+}
+
+export interface LockedPeriodItem {
+  period: string;
+  label: string;
+  locked_at: string;
+  locked_by: string;
+  snapshot_holiday_count: number;
+  snapshot_workdays: number;
+}

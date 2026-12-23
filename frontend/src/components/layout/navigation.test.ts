@@ -27,6 +27,9 @@ describe('Permission-based sidebar navigation', () => {
     const managementChildren = visible.find((v) => v.label === 'Management')?.children ?? [];
     expect(managementChildren.map((c) => c.label)).toEqual([
       'Attendance',
+      'Shift Roster',
+      'Shift Swaps',
+      'Holiday Calendar',
       'Leave',
       'Overtime',
       'Reimbursement',

@@ -66,6 +66,10 @@ const ExpiringDocumentsPage = lazy(
   () => import('@/features/documents/ExpiringDocumentsPage')
 );
 const AttendancePage = lazy(() => import('@/features/attendance/AttendancePage'));
+const ShiftDefinitionsPage = lazy(() => import('@/features/shifts/ShiftDefinitionsPage'));
+const ShiftRosterPage = lazy(() => import('@/features/shifts/ShiftRosterPage'));
+const ShiftSwapsPage = lazy(() => import('@/features/shifts/ShiftSwapsPage'));
+const HolidayCalendarPage = lazy(() => import('@/features/shifts/HolidayCalendarPage'));
 const LeavePage = lazy(() => import('@/features/leave/LeavePage'));
 const OvertimePage = lazy(() => import('@/features/overtime/OvertimePage'));
 const PayrollPage = lazy(() => import('@/features/payroll/PayrollPage'));
@@ -384,6 +388,47 @@ export default function App() {
             <ProtectedRoute requiredPermission="attendance.read">
               <LazyRoute>
                 <AttendancePage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="shifts/definitions"
+          element={
+            <ProtectedRoute requiredPermission="attendance.read">
+              <LazyRoute>
+                <ShiftDefinitionsPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="shifts/roster"
+          element={
+            <ProtectedRoute requiredPermission="attendance.read">
+              <LazyRoute>
+                <ShiftRosterPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="shifts/swaps"
+          element={
+            <ProtectedRoute requiredPermission="attendance.read">
+              <LazyRoute>
+                <ShiftSwapsPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="shifts/holidays"
+          element={
+            <ProtectedRoute requiredPermission="attendance.read">
+              <LazyRoute>
+                <HolidayCalendarPage />
               </LazyRoute>
             </ProtectedRoute>
           }
