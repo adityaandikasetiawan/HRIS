@@ -65,7 +65,23 @@ const GenerateLetterPage = lazy(
 const ExpiringDocumentsPage = lazy(
   () => import('@/features/documents/ExpiringDocumentsPage')
 );
-const AttendancePage = lazy(() => import('@/features/attendance/AttendancePage'));
+const AttendanceTodayPage = lazy(() => import('@/features/attendance/AttendanceTodayPage'));
+const MyAttendanceRecapPage = lazy(
+  () => import('@/features/attendance/MyAttendanceRecapPage')
+);
+const TeamAttendanceRecapPage = lazy(
+  () => import('@/features/attendance/TeamAttendanceRecapPage')
+);
+const CompanyAttendanceRecapPage = lazy(
+  () => import('@/features/attendance/CompanyAttendanceRecapPage')
+);
+const AttendanceCorrectionsPage = lazy(
+  () => import('@/features/attendance/AttendanceCorrectionsPage')
+);
+const BiometricMappingPage = lazy(() => import('@/features/attendance/BiometricMappingPage'));
+const AttendancePeriodLockPage = lazy(
+  () => import('@/features/attendance/AttendancePeriodLockPage')
+);
 const ShiftDefinitionsPage = lazy(() => import('@/features/shifts/ShiftDefinitionsPage'));
 const ShiftRosterPage = lazy(() => import('@/features/shifts/ShiftRosterPage'));
 const ShiftSwapsPage = lazy(() => import('@/features/shifts/ShiftSwapsPage'));
@@ -387,7 +403,67 @@ export default function App() {
           element={
             <ProtectedRoute requiredPermission="attendance.read">
               <LazyRoute>
-                <AttendancePage />
+                <AttendanceTodayPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="attendance/my-recap"
+          element={
+            <ProtectedRoute requiredPermission="attendance.read">
+              <LazyRoute>
+                <MyAttendanceRecapPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="attendance/team"
+          element={
+            <ProtectedRoute requiredPermission="attendance.read">
+              <LazyRoute>
+                <TeamAttendanceRecapPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="attendance/company"
+          element={
+            <ProtectedRoute requiredPermission="attendance.read">
+              <LazyRoute>
+                <CompanyAttendanceRecapPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="attendance/corrections"
+          element={
+            <ProtectedRoute requiredPermission="attendance.read">
+              <LazyRoute>
+                <AttendanceCorrectionsPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="attendance/biometric"
+          element={
+            <ProtectedRoute requiredPermission="attendance.read">
+              <LazyRoute>
+                <BiometricMappingPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="attendance/period-lock"
+          element={
+            <ProtectedRoute requiredPermission="attendance.read">
+              <LazyRoute>
+                <AttendancePeriodLockPage />
               </LazyRoute>
             </ProtectedRoute>
           }

@@ -563,18 +563,191 @@ export interface AttendanceRecord {
   employee_name: string;
   department_id: string;
   department_name: string;
+  branch_id?: string;
   branch_name: string;
   position_name: string;
   attendance_date: string;
+  shift_name?: string;
+  shift_start?: string;
+  shift_end?: string;
+  grace_period_minutes?: number;
   clock_in: string | null;
   clock_out: string | null;
+  original_clock_in?: string | null;
+  original_clock_out?: string | null;
   work_hours: number | null;
+  late_minutes?: number;
+  early_leave_minutes?: number;
   status: AttendanceStatus;
   work_mode: WorkMode;
+  source?: AttendanceSource;
+  geofence_status?: GeofenceStatus;
+  geofence_distance_m?: number | null;
+  location_label?: string | null;
+  photo_name?: string | null;
+  has_pending_correction?: boolean;
+  is_period_locked?: boolean;
   notes: string | null;
   updated_by_name: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export type AttendanceSource = 'WEB_PWA' | 'BIOMETRIC' | 'MANUAL';
+export type GeofenceStatus = 'NOT_APPLICABLE' | 'IN_RADIUS' | 'OUT_OF_RADIUS';
+export type GeofenceEnforcementMode = 'REJECT' | 'FLAG';
+export type AttendanceCorrectionStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export interface AttendancePolicyConfig {
+  duplicate_window_minutes: number;
+  default_grace_period_minutes: number;
+  geofence_enabled: boolean;
+  geofence_radius_meters: number;
+  geofence_enforcement: GeofenceEnforcementMode;
+  require_photo_for_wfh_field: boolean;
+  cutoff_day_of_month: number;
+  updated_by: string;
+  updated_at: string;
+}
+
+export interface AttendanceTodayContext {
+  date: string;
+  active_shift: {
+    shift_code: string;
+    shift_name: string;
+    start_time: string;
+    end_time: string;
+    grace_period_minutes: number;
+  };
+  policy: AttendancePolicyConfig;
+  record: AttendanceRecord | null;
+  pending_correction: AttendanceCorrectionItem | null;
+  is_period_locked: boolean;
+  recent_punches: Array<{
+    id: string;
+    type: 'CLOCK_IN' | 'CLOCK_OUT';
+    punched_at: string;
+    source: AttendanceSource;
+    geofence_status: GeofenceStatus;
+    distance_m: number | null;
+    status: 'ACCEPTED' | 'REJECTED_DUPLICATE' | 'REJECTED_GEOFENCE';
+    message: string;
+  }>;
+}
+
+export interface AttendanceRecapRow {
+  employee_id: string;
+  employee_number: string;
+  employee_name: string;
+  department_id: string;
+  department_name: string;
+  branch_name: string;
+  position_name: string;
+  present_days: number;
+  late_days: number;
+  early_leave_days: number;
+  leave_days: number;
+  absent_days: number;
+  total_late_minutes: number;
+  total_early_leave_minutes: number;
+  total_work_hours: number;
+  out_of_geofence_count: number;
+  pending_corrections: number;
+}
+
+export interface AttendanceCorrectionItem {
+  id: string;
+  employee_id: string;
+  employee_number: string;
+  employee_name: string;
+  department_id: string;
+  department_name: string;
+  attendance_date: string;
+  original_clock_in: string | null;
+  original_clock_out: string | null;
+  requested_clock_in: string | null;
+  requested_clock_out: string | null;
+  effective_clock_in: string | null;
+  effective_clock_out: string | null;
+  work_mode: WorkMode;
+  reason: string;
+  attachment_name: string | null;
+  status: AttendanceCorrectionStatus;
+  is_locked_period_adjustment: boolean;
+  adjustment_target_period: string | null;
+  reviewed_by_name: string | null;
+  reviewed_at: string | null;
+  review_notes: string | null;
+  created_at: string;
+}
+
+export type BiometricAdapterType = 'ZKTECO' | 'FINGERSPOT' | 'GENERIC_WEBHOOK';
+
+export interface BiometricDeviceItem {
+  id: string;
+  device_code: string;
+  device_name: string;
+  branch_id: string;
+  branch_name: string;
+  adapter_type: BiometricAdapterType;
+  endpoint_address: string;
+  is_active: boolean;
+  last_synced_at: string | null;
+  mapped_employee_count: number;
+}
+
+export interface BiometricMappingItem {
+  id: string;
+  device_id: string;
+  device_code: string;
+  device_name: string;
+  device_user_id: string;
+  employee_id: string;
+  employee_number: string;
+  employee_name: string;
+  department_name: string;
+  created_at: string;
+}
+
+export interface BiometricSyncLogItem {
+  id: string;
+  device_code: string;
+  device_user_id: string;
+  employee_name: string | null;
+  punched_at: string;
+  punch_type: 'IN' | 'OUT';
+  result: 'ACCEPTED' | 'REJECTED_DUPLICATE' | 'UNMAPPED_USER';
+  message: string;
+}
+
+export type AttendancePeriodStatus = 'OPEN' | 'LOCKED';
+
+export interface AttendancePeriodItem {
+  period: string;
+  label: string;
+  cutoff_date: string;
+  status: AttendancePeriodStatus;
+  employee_count: number;
+  pending_correction_count: number;
+  locked_at: string | null;
+  locked_by: string | null;
+  payroll_dispatched_at: string | null;
+  payroll_batch_ref: string | null;
+}
+
+export interface PayrollAttendanceSnapshotItem {
+  employee_id: string;
+  employee_number: string;
+  employee_name: string;
+  department_name: string;
+  present_days: number;
+  late_days: number;
+  late_minutes: number;
+  early_leave_days: number;
+  absent_days: number;
+  leave_days: number;
+  total_work_hours: number;
+  prior_period_adjustments: number;
 }
 
 export interface AttendanceSummary {

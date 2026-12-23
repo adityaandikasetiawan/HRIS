@@ -7,7 +7,11 @@ import { apiRequest } from '@/lib/api-client';
 import type { EmployeeListItem } from '@/types/api';
 import { UserAvatar } from '@/components/ui/avatar';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
-import { filterNavigationByPermission, SIDEBAR_NAVIGATION } from './navigation';
+import {
+  filterNavigationByPermission,
+  flattenNavigationTargets,
+  SIDEBAR_NAVIGATION,
+} from './navigation';
 
 interface CommandPaletteProps {
   open: boolean;
@@ -15,7 +19,7 @@ interface CommandPaletteProps {
 }
 
 export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
-  const { hasPermission } = useAuth();
+  const { hasPermission, permissionScope } = useAuth();
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
 
@@ -48,23 +52,18 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   });
 
   const navTargets = useMemo(() => {
-    const visible = filterNavigationByPermission(SIDEBAR_NAVIGATION, hasPermission);
-    const flat: Array<{ label: string; group: string; to: string }> = [];
-    for (const item of visible) {
-      if (item.children) {
-        for (const c of item.children) {
-          flat.push({ label: c.label, group: item.label, to: c.to });
-        }
-      } else if (item.to) {
-        flat.push({ label: item.label, group: 'Workspace', to: item.to });
-      }
-    }
+    const visible = filterNavigationByPermission(
+      SIDEBAR_NAVIGATION,
+      hasPermission,
+      permissionScope
+    );
+    const flat = flattenNavigationTargets(visible);
     const q = query.trim().toLowerCase();
     if (!q) return flat;
     return flat.filter(
       (x) => x.label.toLowerCase().includes(q) || x.group.toLowerCase().includes(q)
     );
-  }, [hasPermission, query]);
+  }, [hasPermission, permissionScope, query]);
 
   const go = (to: string) => {
     onOpenChange(false);
