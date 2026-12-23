@@ -56,4 +56,72 @@
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+
+  .animate-dash-fade-up {
+    animation: dashFadeUp 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-bar-grow-x {
+    transform-origin: left center;
+    animation: barGrowX 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-bar-grow-y {
+    transform-origin: center bottom;
+    animation: barGrowY 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-donut-in {
+    transform-origin: center center;
+    animation: donutIn 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@keyframes dashFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes barGrowX {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes barGrowY {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes donutIn {
+  from {
+    opacity: 0;
+    transform: scale(0.88) rotate(-18deg);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-dash-fade-up,
+  .animate-bar-grow-x,
+  .animate-bar-grow-y,
+  .animate-donut-in {
+    animation: none !important;
+  }
 }

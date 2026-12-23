@@ -349,7 +349,8 @@ export function EmployeeDetailPage() {
             <CardContent>
               <dl className="grid gap-3 sm:grid-cols-2">
                 <InfoRow label="Employee Number" value={emp.employee_number} mono />
-                <InfoRow label="Preferred Name" value={emp.preferred_name} />
+                <InfoRow label="NIK (KTP)" value={emp.nik} mono />
+                <InfoRow label="NPWP" value={emp.npwp} mono />
                 <InfoRow label="Gender" value={emp.gender} />
                 <InfoRow label="Marital Status" value={emp.marital_status} />
                 <InfoRow label="Place of Birth" value={emp.place_of_birth} />

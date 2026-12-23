@@ -48,3 +48,23 @@ export function decryptEmail(storedValue: string): string {
   ]);
   return decrypted.toString('utf8');
 }
+
+export function hashSensitive(plainValue: string): string {
+  const normalized = plainValue.trim();
+  return createHmac('sha256', getHmacSecret()).update(normalized).digest('hex');
+}
+
+export function encryptSensitive(plainValue: string): string {
+  const normalized = plainValue.trim();
+  const key = getEncryptionKey();
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(normalized, 'utf8'), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+  return `${PREFIX}${iv.toString('hex')}:${authTag.toString('hex')}:${encrypted.toString('hex')}`;
+}
+
+export function decryptSensitive(storedValue: string | null | undefined): string | null {
+  if (!storedValue) return null;
+  return decryptEmail(storedValue);
+}

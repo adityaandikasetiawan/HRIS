@@ -133,6 +133,17 @@ export interface BranchItem {
   updated_at: string;
 }
 
+export interface ExpiringContractItem {
+  id: string;
+  employee_number: string;
+  full_name: string;
+  department_name: string;
+  position_name: string;
+  employment_type: EmploymentType;
+  contract_end_date: string;
+  days_remaining: number;
+}
+
 export interface DepartmentItem {
   id: string;
   department_code: string;
@@ -143,6 +154,17 @@ export interface DepartmentItem {
   is_active: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface ExpiringContractItem {
+  id: string;
+  employee_number: string;
+  full_name: string;
+  department_name: string;
+  position_name: string;
+  employment_type: EmploymentType;
+  contract_end_date: string;
+  days_remaining: number;
 }
 
 export interface DivisionItem {
@@ -158,6 +180,17 @@ export interface DivisionItem {
   updated_at: string;
 }
 
+export interface ExpiringContractItem {
+  id: string;
+  employee_number: string;
+  full_name: string;
+  department_name: string;
+  position_name: string;
+  employment_type: EmploymentType;
+  contract_end_date: string;
+  days_remaining: number;
+}
+
 export interface JobLevelItem {
   id: string;
   level_code: string;
@@ -167,6 +200,17 @@ export interface JobLevelItem {
   is_active: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface ExpiringContractItem {
+  id: string;
+  employee_number: string;
+  full_name: string;
+  department_name: string;
+  position_name: string;
+  employment_type: EmploymentType;
+  contract_end_date: string;
+  days_remaining: number;
 }
 
 export interface PositionItem {
@@ -180,6 +224,17 @@ export interface PositionItem {
   is_active: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface ExpiringContractItem {
+  id: string;
+  employee_number: string;
+  full_name: string;
+  department_name: string;
+  position_name: string;
+  employment_type: EmploymentType;
+  contract_end_date: string;
+  days_remaining: number;
 }
 
 export interface EmployeeListItem {
@@ -208,6 +263,17 @@ export interface EmployeeListItem {
   is_active: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface ExpiringContractItem {
+  id: string;
+  employee_number: string;
+  full_name: string;
+  department_name: string;
+  position_name: string;
+  employment_type: EmploymentType;
+  contract_end_date: string;
+  days_remaining: number;
 }
 
 export interface EmployeeAddressDto {
@@ -243,6 +309,40 @@ export interface EmploymentContractDto {
   created_at: string;
 }
 
+export interface EmployeeFamilyMemberDto {
+  id?: string;
+  full_name: string;
+  relationship: string;
+  date_of_birth?: string | null;
+  is_dependent: boolean;
+  notes?: string | null;
+}
+
+export interface EmployeeChangeRequestItem {
+  id: string;
+  employee_id: string;
+  employee_number: string;
+  employee_name: string;
+  status: 'PENDING_APPROVAL' | 'SCHEDULED' | 'APPLIED' | 'REJECTED';
+  effective_date: string;
+  sensitive_changes: Record<string, unknown>;
+  non_sensitive_changes: Record<string, unknown>;
+  reason: string | null;
+  requested_by_name: string | null;
+  reviewed_by_name: string | null;
+  rejection_reason: string | null;
+  created_at: string;
+}
+
+export interface BulkImportEmployeesResult {
+  total_rows: number;
+  valid_count: number;
+  error_count: number;
+  applied_count: number;
+  blocked_by_errors: boolean;
+  errors: Array<{ row: number; employee_number: string; field: string; message: string }>;
+}
+
 export interface EmployeeDetail extends EmployeeListItem {
   gender: Gender | null;
   place_of_birth: string | null;
@@ -250,12 +350,20 @@ export interface EmployeeDetail extends EmployeeListItem {
   marital_status: MaritalStatus | null;
   nationality: string | null;
   personal_email: string | null;
+  nik?: string | null;
+  npwp?: string | null;
+  bpjs_kesehatan?: string | null;
+  bpjs_ketenagakerjaan?: string | null;
+  bank_name?: string | null;
+  bank_account_number?: string | null;
+  bank_account_holder?: string | null;
   has_profile_photo: boolean;
   contract_start_date: string | null;
   contract_end_date: string | null;
   probation_end_date: string | null;
   addresses: EmployeeAddressDto[];
   contacts: EmployeeContactDto[];
+  family_members?: EmployeeFamilyMemberDto[];
   contracts: EmploymentContractDto[];
 }
 

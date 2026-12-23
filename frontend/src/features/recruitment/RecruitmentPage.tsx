@@ -516,10 +516,10 @@ export default function RecruitmentPage() {
           <>
             <Button
               variant="outline"
-              onClick={() => void apiDownload('/recruitment/export', 'recruitment-applicants.csv')}
+              onClick={() => void apiDownload('/recruitment/export', 'recruitment-applicants.xlsx')}
             >
               <Download className="h-4 w-4" />
-              Export CSV
+              Export
             </Button>
             {canCreate ? (
               <>

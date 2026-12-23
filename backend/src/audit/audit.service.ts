@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { decryptEmail, hashEmail } from '../common/crypto.util';
+import { rowsToExcelBuffer } from '../common/excel.util';
 import { DatabaseService } from '../database/database.service';
 
 export interface AuditActor {
@@ -161,21 +162,12 @@ export class AuditService {
     };
   }
 
-  private escapeCsv(value: unknown): string {
-    if (value === null || value === undefined) return '';
-    const str = typeof value === 'string' ? value : JSON.stringify(value);
-    if (/[",\r\n]/.test(str)) {
-      return `"${str.replace(/"/g, '""')}"`;
-    }
-    return str;
-  }
-
-  async exportLogsCsv(params: {
+  async exportLogsExcel(params: {
     search?: string;
     module?: string;
     start_date?: string;
     end_date?: string;
-  }): Promise<string> {
+  }): Promise<Buffer> {
     const { where, values } = this.buildFilterClause(params);
     const rowsRes = await this.db.query<{
       created_at: Date | string;
@@ -221,26 +213,19 @@ export class AuditService {
       'New Value',
     ];
 
-    const lines = [
-      header.join(','),
-      ...rowsRes.rows.map((r) =>
-        [
-          r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
-          r.user_name ?? 'System',
-          r.user_email ? decryptEmail(r.user_email) : '-',
-          r.module,
-          r.action,
-          r.entity_type,
-          r.entity_id ?? '',
-          r.ip_address ?? '',
-          r.previous_value ? JSON.stringify(r.previous_value) : '',
-          r.new_value ? JSON.stringify(r.new_value) : '',
-        ]
-          .map((cell) => this.escapeCsv(cell))
-          .join(',')
-      ),
-    ];
+    const dataRows = rowsRes.rows.map((r) => [
+      r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+      r.user_name ?? 'System',
+      r.user_email ? decryptEmail(r.user_email) : '-',
+      r.module.replace(/_/g, ' '),
+      r.action.replace(/_/g, ' '),
+      r.entity_type.replace(/_/g, ' '),
+      r.entity_id ?? '',
+      r.ip_address ?? '',
+      r.previous_value ? JSON.stringify(r.previous_value) : '',
+      r.new_value ? JSON.stringify(r.new_value) : '',
+    ]);
 
-    return lines.join('\r\n');
+    return rowsToExcelBuffer('Audit Logs', header, dataRows);
   }
 }

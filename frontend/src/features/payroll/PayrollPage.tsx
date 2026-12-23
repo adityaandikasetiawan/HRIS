@@ -179,7 +179,7 @@ export function PayrollPage() {
 
   const handleExport = async () => {
     try {
-      await apiDownload(`/payroll/export${buildQueryString(filterParams)}`, `payroll-${period}.csv`);
+      await apiDownload(`/payroll/export${buildQueryString(filterParams)}`, `payroll-${period}.xlsx`);
       notifySuccess('Payroll CSV exported');
     } catch (err) {
       notifyError('Export failed', err instanceof ApiError ? err.message : undefined);
@@ -368,7 +368,7 @@ export function PayrollPage() {
           <>
             <Button type="button" variant="outline" onClick={handleExport}>
               <Download className="h-4 w-4" />
-              Export CSV
+              Export
             </Button>
             {canCreate ? (
               <Button

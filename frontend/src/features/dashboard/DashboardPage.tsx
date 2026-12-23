@@ -52,7 +52,7 @@ function StatusDonutChart({
 
   return (
     <div className="flex flex-col items-center gap-5">
-      <div className="relative flex h-56 w-56 shrink-0 items-center justify-center">
+      <div className="animate-donut-in relative flex h-56 w-56 shrink-0 items-center justify-center" style={{ animationDelay: '340ms' }}>
         <svg viewBox="0 0 160 160" className="h-full w-full -rotate-90">
           <circle
             cx="80"
@@ -160,7 +160,7 @@ function TodayAttendanceByDepartmentChart({
       </div>
 
       <div className="space-y-3.5">
-        {data.map((dept) => {
+        {data.map((dept, idx) => {
           const checkedIn = dept.present + dept.late;
           const presentPct = Math.round((dept.present / maxTotal) * 100);
           const latePct = Math.round((dept.late / maxTotal) * 100);
@@ -179,15 +179,20 @@ function TodayAttendanceByDepartmentChart({
                 title={`${dept.department_name}: ${dept.present} present, ${dept.late} late, ${dept.leave_or_absent} leave/absent`}
                 className="flex h-3 w-full overflow-hidden rounded-full bg-slate-100"
               >
-                {presentPct > 0 ? (
-                  <div className="h-full bg-emerald-500 transition-all" style={{ width: `${presentPct}%` }} />
-                ) : null}
-                {latePct > 0 ? (
-                  <div className="h-full bg-amber-400 transition-all" style={{ width: `${latePct}%` }} />
-                ) : null}
-                {leavePct > 0 ? (
-                  <div className="h-full bg-rose-400 transition-all" style={{ width: `${leavePct}%` }} />
-                ) : null}
+                <div
+                  className="animate-bar-grow-x flex h-full w-full"
+                  style={{ animationDelay: `${500 + idx * 70}ms` }}
+                >
+                  {presentPct > 0 ? (
+                    <div className="h-full bg-emerald-500 transition-all" style={{ width: `${presentPct}%` }} />
+                  ) : null}
+                  {latePct > 0 ? (
+                    <div className="h-full bg-amber-400 transition-all" style={{ width: `${latePct}%` }} />
+                  ) : null}
+                  {leavePct > 0 ? (
+                    <div className="h-full bg-rose-400 transition-all" style={{ width: `${leavePct}%` }} />
+                  ) : null}
+                </div>
               </div>
             </div>
           );
@@ -317,19 +322,22 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Executive Summary"
-        description="Live headcount snapshot, attendance trends, pending approvals, and compensation overview."
-      />
+      <div className="animate-dash-fade-up">
+        <PageHeader
+          title="Executive Summary"
+          description="Live headcount snapshot, attendance trends, pending approvals, and compensation overview."
+        />
+      </div>
 
       {/* KPI Grid */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {kpis.map((kpi) => {
+        {kpis.map((kpi, idx) => {
           const Icon = kpi.icon;
           return (
             <Card
               key={kpi.label}
-              className="group relative overflow-hidden transition-colors duration-200 hover:border-indigo-200"
+              className="animate-dash-fade-up group relative overflow-hidden transition-colors duration-200 hover:border-indigo-200"
+              style={{ animationDelay: `${idx * 70}ms` }}
             >
               <CardContent className="p-5 pt-5 sm:p-5 sm:pt-5">
                 <div className="flex items-start justify-between">
@@ -354,7 +362,7 @@ export function DashboardPage() {
 
       {/* Row 1 (3 Columns): Department + Status Breakdown + Pending Approvals */}
       <div className="grid gap-6 lg:grid-cols-3">
-        <Card>
+        <Card className="animate-dash-fade-up" style={{ animationDelay: '220ms' }}>
           <CardHeader>
             <CardTitle>Employees by Department</CardTitle>
             <CardDescription>Headcount distribution across active departments.</CardDescription>
@@ -363,7 +371,7 @@ export function DashboardPage() {
             {by_department.length === 0 ? (
               <EmptyState title="No department data yet" />
             ) : (
-              by_department.map((dept) => {
+              by_department.map((dept, idx) => {
                 const widthPct = Math.round((dept.count / maxDeptCount) * 100);
                 const sharePct =
                   metrics.total_employees > 0
@@ -380,8 +388,8 @@ export function DashboardPage() {
                     </div>
                     <div className="h-2.5 overflow-hidden rounded-full bg-slate-100">
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-violet-500 transition-all duration-500"
-                        style={{ width: `${widthPct}%` }}
+                        className="animate-bar-grow-x h-full rounded-full bg-gradient-to-r from-indigo-500 to-violet-500 transition-all duration-500"
+                        style={{ width: `${widthPct}%`, animationDelay: `${300 + idx * 60}ms` }}
                       />
                     </div>
                   </div>
@@ -391,7 +399,7 @@ export function DashboardPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="animate-dash-fade-up" style={{ animationDelay: '300ms' }}>
           <CardHeader>
             <CardTitle>Employment Status Breakdown</CardTitle>
             <CardDescription>Proportional distribution by current status.</CardDescription>
@@ -405,7 +413,7 @@ export function DashboardPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="animate-dash-fade-up" style={{ animationDelay: '380ms' }}>
           <CardHeader>
             <CardTitle>Pending Approvals</CardTitle>
             <CardDescription>Items awaiting review across HR modules.</CardDescription>
@@ -452,7 +460,7 @@ export function DashboardPage() {
       {/* Row 2: Today's Attendance by Department + Recent Employee Activities */}
       <div className="grid gap-6 lg:grid-cols-12">
         {canViewAttendance && attendance_today_by_department.length > 0 ? (
-          <Card className="lg:col-span-5">
+          <Card className="animate-dash-fade-up lg:col-span-5" style={{ animationDelay: '440ms' }}>
             <CardHeader className="flex flex-row items-center justify-between">
               <div>
                 <CardTitle className="flex items-center gap-2">
@@ -477,9 +485,10 @@ export function DashboardPage() {
         <Card
           className={
             canViewAttendance && attendance_today_by_department.length > 0
-              ? 'lg:col-span-7'
-              : 'lg:col-span-12'
+              ? 'animate-dash-fade-up lg:col-span-7'
+              : 'animate-dash-fade-up lg:col-span-12'
           }
+          style={{ animationDelay: '520ms' }}
         >
           <CardHeader className="flex flex-row items-center justify-between">
             <div className="flex items-center gap-2.5">
@@ -528,7 +537,7 @@ export function DashboardPage() {
                     </div>
 
                     <div className="relative z-10 grid h-52 grid-cols-5 items-end gap-2 sm:gap-4 px-1 sm:px-3">
-                      {kpi_ranking.map((item) => {
+                      {kpi_ranking.map((item, idx) => {
                         const barTone =
                           item.rank === 1
                             ? 'from-orange-500 via-amber-500 to-amber-400 shadow-sm shadow-amber-200/70'
@@ -549,8 +558,8 @@ export function DashboardPage() {
                               {item.kpi_score}
                             </span>
                             <div
-                              className={`w-full max-w-[44px] rounded-t-xl bg-gradient-to-t transition-all duration-300 group-hover:brightness-105 ${barTone}`}
-                              style={{ height: `${heightPct}%` }}
+                              className={`animate-bar-grow-y w-full max-w-[44px] rounded-t-xl bg-gradient-to-t transition-all duration-300 group-hover:brightness-105 ${barTone}`}
+                              style={{ height: `${heightPct}%`, animationDelay: `${580 + idx * 80}ms` }}
                             />
                           </div>
                         );

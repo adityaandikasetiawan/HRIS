@@ -35,6 +35,9 @@ export class ApiExceptionFilter implements ExceptionFilter {
         } else if (typeof obj.message === 'string') {
           message = obj.message;
         }
+        if (obj.details !== undefined) {
+          details = obj.details;
+        }
       }
 
       if (code === 'INTERNAL_SERVER_ERROR') {
