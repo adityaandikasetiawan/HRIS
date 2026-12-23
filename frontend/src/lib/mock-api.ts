@@ -9,9 +9,23 @@ import type {
   AssetItem,
   AssetOverview,
   AssetStatus,
+  AttendanceCorrectionItem,
+  AttendanceCorrectionStatus,
+  AttendancePeriodItem,
+  AttendancePolicyConfig,
+  AttendanceRecapRow,
   AttendanceRecord,
+  AttendanceSource,
   AttendanceStatus,
   AttendanceSummary,
+  AttendanceTodayContext,
+  BiometricAdapterType,
+  BiometricDeviceItem,
+  BiometricMappingItem,
+  BiometricSyncLogItem,
+  GeofenceEnforcementMode,
+  GeofenceStatus,
+  PayrollAttendanceSnapshotItem,
   AuditLogItem,
   AuthSessionResponse,
   AuthenticatedUser,
@@ -39,6 +53,16 @@ import type {
   DocumentOpenResponse,
   DsarRequestType,
   DsarStatus,
+  HolidayItem,
+  HolidayType,
+  LockedPeriodItem,
+  RosterAssignmentItem,
+  ShiftDefinitionItem,
+  ShiftPolicyConfig,
+  ShiftSwapRequestItem,
+  ShiftSwapStatus,
+  WorkdayPattern,
+  WorkdayRuleConfig,
   EmployeeAddressDto,
   EmployeeBankAccountDto,
   EmployeeChangeRequestItem,
@@ -1586,8 +1610,15 @@ interface MockAttendanceRecord {
   attendance_date: string;
   clock_in: string | null;
   clock_out: string | null;
+  original_clock_in?: string | null;
+  original_clock_out?: string | null;
   status: AttendanceStatus;
   work_mode: WorkMode;
+  source?: AttendanceSource;
+  geofence_status?: GeofenceStatus;
+  geofence_distance_m?: number | null;
+  location_label?: string | null;
+  photo_name?: string | null;
   notes: string | null;
   updated_by: string | null;
   created_at: string;
@@ -1830,6 +1861,20 @@ function hydrateAttendanceRecord(rec: MockAttendanceRecord): AttendanceRecord {
   const branch = branchesStore.find((b) => b.id === emp?.branch_id);
   const pos = positionsStore.find((p) => p.id === emp?.position_id);
   const updater = rec.updated_by ? usersStore.find((u) => u.id === rec.updated_by) : null;
+  const shiftStart = '09:00';
+  const shiftEnd = '17:00';
+  const grace = attendancePolicyStore.default_grace_period_minutes;
+  const lateMinutes = calcLateMinutes(rec.clock_in, shiftStart, grace);
+  const earlyLeaveMinutes = calcEarlyLeaveMinutes(rec.clock_out, shiftEnd);
+  const hasPendingCorrection = attendanceCorrectionsStore.some(
+    (c) =>
+      c.employee_id === rec.employee_id &&
+      c.attendance_date === rec.attendance_date &&
+      c.status === 'PENDING'
+  );
+  const isPeriodLocked = lockedPeriodsStore.some(
+    (lp) => lp.period === rec.attendance_date.slice(0, 7)
+  );
 
   return {
     id: rec.id,
@@ -1838,14 +1883,30 @@ function hydrateAttendanceRecord(rec: MockAttendanceRecord): AttendanceRecord {
     employee_name: emp?.full_name ?? 'Unknown Employee',
     department_id: emp?.department_id ?? '',
     department_name: dept?.department_name ?? '-',
+    branch_id: emp?.branch_id ?? '',
     branch_name: branch?.branch_name ?? '-',
     position_name: pos?.position_name ?? '-',
     attendance_date: rec.attendance_date,
+    shift_name: 'Regular Office (09:00–17:00)',
+    shift_start: shiftStart,
+    shift_end: shiftEnd,
+    grace_period_minutes: grace,
     clock_in: rec.clock_in,
     clock_out: rec.clock_out,
+    original_clock_in: rec.original_clock_in ?? null,
+    original_clock_out: rec.original_clock_out ?? null,
     work_hours: calculateWorkHours(rec.clock_in, rec.clock_out),
+    late_minutes: lateMinutes,
+    early_leave_minutes: earlyLeaveMinutes,
     status: rec.status,
     work_mode: rec.work_mode,
+    source: rec.source ?? 'WEB_PWA',
+    geofence_status: rec.geofence_status ?? (rec.work_mode === 'WFO' ? 'IN_RADIUS' : 'NOT_APPLICABLE'),
+    geofence_distance_m: rec.geofence_distance_m ?? (rec.work_mode === 'WFO' ? 35 : null),
+    location_label: rec.location_label ?? (rec.work_mode === 'WFO' ? branch?.branch_name ?? 'HQ Jakarta' : rec.work_mode),
+    photo_name: rec.photo_name ?? null,
+    has_pending_correction: hasPendingCorrection,
+    is_period_locked: isPeriodLocked,
     notes: rec.notes,
     updated_by_name: updater?.full_name ?? null,
     created_at: rec.created_at,
@@ -5501,7 +5562,15 @@ export async function handleMockRequest<T>(
   if (pathname === '/attendance/clock-in' && m === 'POST') {
     const authed = requireAuth();
     const scope = requirePermission(authed, 'attendance.create');
-    const p = (body ?? {}) as { employee_id?: string; work_mode?: WorkMode; notes?: string };
+    const p = (body ?? {}) as {
+      employee_id?: string;
+      work_mode?: WorkMode;
+      notes?: string;
+      source?: AttendanceSource;
+      distance_m?: number | null;
+      location_label?: string | null;
+      photo_name?: string | null;
+    };
     const targetEmpId = p.employee_id || authed.employee_id;
     if (!targetEmpId) {
       throw new ApiError(400, 'BAD_REQUEST', 'Your user account is not linked to an employee profile');
@@ -5513,6 +5582,39 @@ export async function handleMockRequest<T>(
     }
 
     const today = todayIso();
+    const source: AttendanceSource = p.source ?? 'WEB_PWA';
+    const timeHm = currentTimeHm();
+
+    // BL-09-01: duplicate punch check within configured window
+    const recentDup = attendancePunchLogStore.find(
+      (log) =>
+        log.employee_id === targetEmpId &&
+        log.date === today &&
+        log.type === 'CLOCK_IN' &&
+        log.source === source &&
+        Date.now() - log.timestamp_ms <= attendancePolicyStore.duplicate_window_minutes * 60_000
+    );
+    if (recentDup) {
+      attendancePunchLogStore.unshift({
+        id: makeUuid('97100000'),
+        employee_id: targetEmpId,
+        date: today,
+        type: 'CLOCK_IN',
+        punched_at: `${today}T${timeHm}:00Z`,
+        timestamp_ms: Date.now(),
+        source,
+        geofence_status: 'NOT_APPLICABLE',
+        distance_m: p.distance_m ?? null,
+        status: 'REJECTED_DUPLICATE',
+        message: `Catatan ganda ditolak dalam jendela ${attendancePolicyStore.duplicate_window_minutes} menit (BL-09-01).`,
+      });
+      throw new ApiError(
+        409,
+        'DUPLICATE_PUNCH',
+        `Catatan masuk ganda terdeteksi dalam jendela ${attendancePolicyStore.duplicate_window_minutes} menit (BL-09-01).`
+      );
+    }
+
     const existing = attendanceStore.find(
       (r) => r.employee_id === targetEmpId && r.attendance_date === today
     );
@@ -5520,13 +5622,72 @@ export async function handleMockRequest<T>(
       throw new ApiError(409, 'ALREADY_CLOCKED_IN', 'Employee has already clocked in today');
     }
 
-    const timeHm = currentTimeHm();
-    const status: AttendanceStatus = timeHm > '09:05' ? 'LATE' : 'PRESENT';
+    // BL-09-03: geofence radius validation
+    const workMode: WorkMode = p.work_mode ?? 'WFO';
+    let geofenceStatus: GeofenceStatus = 'NOT_APPLICABLE';
+    const distanceM = p.distance_m ?? (workMode === 'WFO' ? 35 : null);
+    if (attendancePolicyStore.geofence_enabled && workMode === 'WFO' && distanceM !== null) {
+      if (distanceM > attendancePolicyStore.geofence_radius_meters) {
+        geofenceStatus = 'OUT_OF_RADIUS';
+        if (attendancePolicyStore.geofence_enforcement === 'REJECT') {
+          attendancePunchLogStore.unshift({
+            id: makeUuid('97100000'),
+            employee_id: targetEmpId,
+            date: today,
+            type: 'CLOCK_IN',
+            punched_at: `${today}T${timeHm}:00Z`,
+            timestamp_ms: Date.now(),
+            source,
+            geofence_status: 'OUT_OF_RADIUS',
+            distance_m: distanceM,
+            status: 'REJECTED_GEOFENCE',
+            message: `Lokasi ${distanceM}m di luar radius geofence ${attendancePolicyStore.geofence_radius_meters}m (BL-09-03).`,
+          });
+          throw new ApiError(
+            422,
+            'GEOFENCE_OUT_OF_RANGE',
+            `Lokasi Anda (${distanceM}m) berada di luar radius geofence kantor (${attendancePolicyStore.geofence_radius_meters}m).`
+          );
+        }
+      } else {
+        geofenceStatus = 'IN_RADIUS';
+      }
+    }
+
+    // BL-09-02: lateness against active shift start + grace period
+    const lateMins = calcLateMinutes(
+      timeHm,
+      '09:00',
+      attendancePolicyStore.default_grace_period_minutes
+    );
+    const status: AttendanceStatus = lateMins > 0 ? 'LATE' : 'PRESENT';
+
+    attendancePunchLogStore.unshift({
+      id: makeUuid('97100000'),
+      employee_id: targetEmpId,
+      date: today,
+      type: 'CLOCK_IN',
+      punched_at: `${today}T${timeHm}:00Z`,
+      timestamp_ms: Date.now(),
+      source,
+      geofence_status: geofenceStatus,
+      distance_m: distanceM,
+      status: 'ACCEPTED',
+      message:
+        geofenceStatus === 'OUT_OF_RADIUS'
+          ? `Clock in tercatat dengan flag di luar radius (${distanceM}m).`
+          : 'Clock in berhasil dicatat.',
+    });
 
     if (existing) {
       existing.clock_in = timeHm;
       existing.status = status;
-      existing.work_mode = p.work_mode ?? 'WFO';
+      existing.work_mode = workMode;
+      existing.source = source;
+      existing.geofence_status = geofenceStatus;
+      existing.geofence_distance_m = distanceM;
+      existing.location_label = p.location_label?.trim() || existing.location_label || workMode;
+      existing.photo_name = p.photo_name?.trim() || existing.photo_name || null;
       existing.notes = p.notes?.trim() || existing.notes;
       existing.updated_by = authed.id;
       existing.updated_at = nowIso();
@@ -5534,6 +5695,7 @@ export async function handleMockRequest<T>(
         employee_number: emp.employee_number,
         clock_in: timeHm,
         work_mode: existing.work_mode,
+        geofence_status: geofenceStatus,
       });
       return { success: true, data: hydrateAttendanceRecord(existing) as T };
     }
@@ -5545,7 +5707,12 @@ export async function handleMockRequest<T>(
       clock_in: timeHm,
       clock_out: null,
       status,
-      work_mode: p.work_mode ?? 'WFO',
+      work_mode: workMode,
+      source,
+      geofence_status: geofenceStatus,
+      geofence_distance_m: distanceM,
+      location_label: p.location_label?.trim() || (workMode === 'WFO' ? 'HQ Jakarta' : workMode),
+      photo_name: p.photo_name?.trim() || null,
       notes: p.notes?.trim() || null,
       updated_by: authed.id,
       created_at: nowIso(),
@@ -5556,6 +5723,7 @@ export async function handleMockRequest<T>(
       employee_number: emp.employee_number,
       clock_in: timeHm,
       work_mode: created.work_mode,
+      geofence_status: geofenceStatus,
     });
     return { success: true, data: hydrateAttendanceRecord(created) as T };
   }
@@ -5563,7 +5731,13 @@ export async function handleMockRequest<T>(
   if (pathname === '/attendance/clock-out' && m === 'POST') {
     const authed = requireAuth();
     const scope = requirePermission(authed, 'attendance.create');
-    const p = (body ?? {}) as { employee_id?: string; notes?: string };
+    const p = (body ?? {}) as {
+      employee_id?: string;
+      notes?: string;
+      source?: AttendanceSource;
+      distance_m?: number | null;
+      photo_name?: string | null;
+    };
     const targetEmpId = p.employee_id || authed.employee_id;
     if (!targetEmpId) {
       throw new ApiError(400, 'BAD_REQUEST', 'Your user account is not linked to an employee profile');
@@ -5575,6 +5749,25 @@ export async function handleMockRequest<T>(
     }
 
     const today = todayIso();
+    const source: AttendanceSource = p.source ?? 'WEB_PWA';
+    const timeHm = currentTimeHm();
+
+    const recentDup = attendancePunchLogStore.find(
+      (log) =>
+        log.employee_id === targetEmpId &&
+        log.date === today &&
+        log.type === 'CLOCK_OUT' &&
+        log.source === source &&
+        Date.now() - log.timestamp_ms <= attendancePolicyStore.duplicate_window_minutes * 60_000
+    );
+    if (recentDup) {
+      throw new ApiError(
+        409,
+        'DUPLICATE_PUNCH',
+        `Catatan pulang ganda terdeteksi dalam jendela ${attendancePolicyStore.duplicate_window_minutes} menit (BL-09-01).`
+      );
+    }
+
     const existing = attendanceStore.find(
       (r) => r.employee_id === targetEmpId && r.attendance_date === today
     );
@@ -5585,11 +5778,24 @@ export async function handleMockRequest<T>(
       throw new ApiError(409, 'ALREADY_CLOCKED_OUT', 'Employee has already clocked out today');
     }
 
-    const timeHm = currentTimeHm();
     existing.clock_out = timeHm;
     if (p.notes?.trim()) existing.notes = p.notes.trim();
+    if (p.photo_name?.trim()) existing.photo_name = p.photo_name.trim();
     existing.updated_by = authed.id;
     existing.updated_at = nowIso();
+    attendancePunchLogStore.unshift({
+      id: makeUuid('97100000'),
+      employee_id: targetEmpId,
+      date: today,
+      type: 'CLOCK_OUT',
+      punched_at: `${today}T${timeHm}:00Z`,
+      timestamp_ms: Date.now(),
+      source,
+      geofence_status: existing.geofence_status ?? 'NOT_APPLICABLE',
+      distance_m: p.distance_m ?? existing.geofence_distance_m ?? null,
+      status: 'ACCEPTED',
+      message: 'Clock out berhasil dicatat.',
+    });
     pushAudit(authed, 'CLOCK_OUT', 'attendance', 'attendance', existing.id, null, {
       employee_number: emp.employee_number,
       clock_out: timeHm,
@@ -8521,7 +8727,1731 @@ export async function handleMockRequest<T>(
     return { success: true, data: hydrateManagedDocument(created, authed) as T };
   }
 
+  // =========================================================================
+  // HR-10: Shift & Roster (SCR-HR10-01 s.d. SCR-HR10-04)
+  // TODO: hapus fallback setelah HRS-100 selesai
+  // =========================================================================
+  if (pathname === '/shifts/definitions' && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'attendance.read');
+    const search = (sp.get('search') ?? '').trim().toLowerCase();
+    const activeParam = sp.get('is_active');
+    let items = [...shiftDefinitionsStore];
+    if (search) {
+      items = items.filter(
+        (s) =>
+          s.code.toLowerCase().includes(search) ||
+          s.name.toLowerCase().includes(search) ||
+          (s.description ?? '').toLowerCase().includes(search)
+      );
+    }
+    if (activeParam === 'true' || activeParam === 'false') {
+      const want = activeParam === 'true';
+      items = items.filter((s) => s.is_active === want);
+    }
+    return { success: true, data: items as T };
+  }
+
+  if (pathname === '/shifts/definitions' && m === 'POST') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.update');
+    if (scope !== 'ALL') {
+      throw new ApiError(403, 'FORBIDDEN', 'Hanya HR/Admin yang dapat menambah definisi shift.');
+    }
+    const p = (body ?? {}) as Partial<ShiftDefinitionItem>;
+    const code = (p.code ?? '').trim().toUpperCase();
+    const name = (p.name ?? '').trim();
+    const startTime = (p.start_time ?? '').trim();
+    const endTime = (p.end_time ?? '').trim();
+    if (!code || !name || !startTime || !endTime) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Kode, nama, jam mulai, dan jam selesai wajib diisi.');
+    }
+    if (shiftDefinitionsStore.some((s) => s.code.toUpperCase() === code)) {
+      throw new ApiError(409, 'DUPLICATE_SHIFT_CODE', `Kode shift "${code}" sudah terdaftar.`);
+    }
+    const breakMinutes = Number(p.break_minutes ?? 60);
+    const isOvernight = Boolean(p.is_overnight);
+    const workHours = computeShiftWorkHours(startTime, endTime, breakMinutes, isOvernight);
+    const created: ShiftDefinitionItem = {
+      id: crypto.randomUUID(),
+      code,
+      name,
+      start_time: startTime,
+      end_time: endTime,
+      break_minutes: breakMinutes,
+      work_hours: workHours,
+      is_overnight: isOvernight,
+      grace_period_minutes: Number(p.grace_period_minutes ?? 10),
+      color: p.color || '#2563EB',
+      is_active: p.is_active ?? true,
+      description: p.description?.trim() || null,
+      updated_at: nowIso(),
+    };
+    shiftDefinitionsStore.unshift(created);
+    pushAudit(authed, 'CREATE_SHIFT_DEFINITION', 'shifts', 'shift_definition', created.id, null, {
+      code: created.code,
+      name: created.name,
+      work_hours: created.work_hours,
+    });
+    return { success: true, data: created as T };
+  }
+
+  const shiftDefMatch = pathname.match(/^\/shifts\/definitions\/([^/]+)$/);
+  if (shiftDefMatch && m === 'PUT') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.update');
+    if (scope !== 'ALL') {
+      throw new ApiError(403, 'FORBIDDEN', 'Hanya HR/Admin yang dapat mengubah definisi shift.');
+    }
+    const target = shiftDefinitionsStore.find((s) => s.id === shiftDefMatch[1]);
+    if (!target) throw new ApiError(404, 'NOT_FOUND', 'Definisi shift tidak ditemukan.');
+    const p = (body ?? {}) as Partial<ShiftDefinitionItem>;
+    const nextCode = p.code ? p.code.trim().toUpperCase() : target.code;
+    if (
+      nextCode !== target.code &&
+      shiftDefinitionsStore.some((s) => s.id !== target.id && s.code.toUpperCase() === nextCode)
+    ) {
+      throw new ApiError(409, 'DUPLICATE_SHIFT_CODE', `Kode shift "${nextCode}" sudah digunakan.`);
+    }
+    target.code = nextCode;
+    if (p.name !== undefined) target.name = p.name.trim();
+    if (p.start_time !== undefined) target.start_time = p.start_time.trim();
+    if (p.end_time !== undefined) target.end_time = p.end_time.trim();
+    if (p.break_minutes !== undefined) target.break_minutes = Number(p.break_minutes);
+    if (p.is_overnight !== undefined) target.is_overnight = Boolean(p.is_overnight);
+    if (p.grace_period_minutes !== undefined) target.grace_period_minutes = Number(p.grace_period_minutes);
+    if (p.color !== undefined) target.color = p.color;
+    if (p.is_active !== undefined) target.is_active = Boolean(p.is_active);
+    if (p.description !== undefined) target.description = p.description?.trim() || null;
+    target.work_hours = computeShiftWorkHours(
+      target.start_time,
+      target.end_time,
+      target.break_minutes,
+      target.is_overnight
+    );
+    target.updated_at = nowIso();
+    pushAudit(authed, 'UPDATE_SHIFT_DEFINITION', 'shifts', 'shift_definition', target.id, null, {
+      code: target.code,
+      is_active: target.is_active,
+    });
+    return { success: true, data: target as T };
+  }
+
+  if (shiftDefMatch && m === 'DELETE') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.update');
+    if (scope !== 'ALL') {
+      throw new ApiError(403, 'FORBIDDEN', 'Hanya HR/Admin yang dapat menonaktifkan definisi shift.');
+    }
+    const target = shiftDefinitionsStore.find((s) => s.id === shiftDefMatch[1]);
+    if (!target) throw new ApiError(404, 'NOT_FOUND', 'Definisi shift tidak ditemukan.');
+    target.is_active = false;
+    target.updated_at = nowIso();
+    pushAudit(authed, 'DEACTIVATE_SHIFT_DEFINITION', 'shifts', 'shift_definition', target.id, null, {
+      code: target.code,
+    });
+    return { success: true, data: target as T };
+  }
+
+  if (pathname === '/shifts/policy' && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'attendance.read');
+    return { success: true, data: { ...shiftPolicyStore } as T };
+  }
+
+  if (pathname === '/shifts/policy' && m === 'PUT') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.update');
+    if (scope !== 'ALL') {
+      throw new ApiError(403, 'FORBIDDEN', 'Hanya HR/Admin yang dapat mengubah kebijakan batas jam kerja.');
+    }
+    const p = (body ?? {}) as Partial<ShiftPolicyConfig>;
+    if (p.max_consecutive_hours !== undefined) {
+      const val = Number(p.max_consecutive_hours);
+      if (val < 4 || val > 24) {
+        throw new ApiError(400, 'VALIDATION_ERROR', 'Batas jam kerja berturut-turut harus antara 4 dan 24 jam.');
+      }
+      shiftPolicyStore.max_consecutive_hours = val;
+    }
+    if (p.max_consecutive_days !== undefined) {
+      shiftPolicyStore.max_consecutive_days = Math.max(1, Math.min(14, Number(p.max_consecutive_days)));
+    }
+    if (p.min_rest_hours_between_shifts !== undefined) {
+      shiftPolicyStore.min_rest_hours_between_shifts = Math.max(
+        4,
+        Math.min(24, Number(p.min_rest_hours_between_shifts))
+      );
+    }
+    shiftPolicyStore.updated_by = authed.full_name;
+    shiftPolicyStore.updated_at = nowIso();
+    pushAudit(authed, 'UPDATE_SHIFT_POLICY', 'shifts', 'shift_policy', 'default', null, { ...shiftPolicyStore });
+    return { success: true, data: { ...shiftPolicyStore } as T };
+  }
+
+  if (pathname === '/shifts/roster' && m === 'GET') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.read');
+    const search = (sp.get('search') ?? '').trim().toLowerCase();
+    const departmentId = sp.get('department_id') ?? '';
+    const branchId = sp.get('branch_id') ?? '';
+    const month = sp.get('month') ?? '';
+    const shiftId = sp.get('shift_id') ?? '';
+    let items = rosterAssignmentsStore
+      .filter((r) => {
+        const emp = employeesStore.find((e) => e.id === r.employee_id);
+        return emp ? isEmployeeInScope(emp, authed, scope) : scope === 'ALL';
+      })
+      .map((r) => hydrateRosterAssignment(r));
+    if (month) items = items.filter((r) => r.work_date.startsWith(month));
+    if (departmentId) items = items.filter((r) => r.department_id === departmentId);
+    if (branchId) items = items.filter((r) => r.branch_id === branchId);
+    if (shiftId) items = items.filter((r) => r.shift_id === shiftId);
+    if (search) {
+      items = items.filter(
+        (r) =>
+          r.employee_name.toLowerCase().includes(search) ||
+          r.employee_number.toLowerCase().includes(search) ||
+          r.shift_code.toLowerCase().includes(search) ||
+          r.shift_name.toLowerCase().includes(search)
+      );
+    }
+    items.sort((a, b) => a.work_date.localeCompare(b.work_date) || a.employee_name.localeCompare(b.employee_name));
+    return { success: true, data: items as T };
+  }
+
+  if (pathname === '/shifts/roster' && m === 'POST') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.update');
+    if (scope === 'OWN') {
+      throw new ApiError(403, 'FORBIDDEN', 'Anda tidak memiliki izin untuk menugaskan roster.');
+    }
+    const p = (body ?? {}) as {
+      employee_id?: string;
+      shift_id?: string;
+      work_date?: string;
+      notes?: string;
+      acknowledge_warning?: boolean;
+    };
+    const emp = employeesStore.find((e) => e.id === p.employee_id);
+    if (!emp) throw new ApiError(404, 'NOT_FOUND', 'Karyawan tidak ditemukan.');
+    if (!isEmployeeInScope(emp, authed, scope)) {
+      throw new ApiError(403, 'FORBIDDEN', 'Karyawan berada di luar cakupan departemen Anda.');
+    }
+    const shift = shiftDefinitionsStore.find((s) => s.id === p.shift_id && s.is_active);
+    if (!shift) throw new ApiError(404, 'NOT_FOUND', 'Definisi shift aktif tidak ditemukan.');
+    const workDate = (p.work_date ?? '').trim();
+    if (!workDate) throw new ApiError(400, 'VALIDATION_ERROR', 'Tanggal penugasan wajib diisi.');
+
+    const periodCode = workDate.slice(0, 7);
+    if (lockedPeriodsStore.some((lp) => lp.period === periodCode)) {
+      throw new ApiError(
+        409,
+        'PERIOD_LOCKED',
+        `Periode ${periodCode} sudah terkunci. Perubahan roster tidak diizinkan untuk periode terkunci (BL-10-04).`
+      );
+    }
+
+    const warningMsg = evaluateConsecutiveHoursWarning(emp.id, workDate, shift);
+    if (warningMsg && !p.acknowledge_warning) {
+      throw new ApiError(422, 'CONSECUTIVE_HOURS_WARNING', warningMsg, {
+        warning_message: warningMsg,
+        max_consecutive_hours: shiftPolicyStore.max_consecutive_hours,
+        max_consecutive_days: shiftPolicyStore.max_consecutive_days,
+      });
+    }
+
+    const existing = rosterAssignmentsStore.find(
+      (r) => r.employee_id === emp.id && r.work_date === workDate
+    );
+    if (existing) {
+      existing.shift_id = shift.id;
+      existing.notes = p.notes?.trim() || null;
+      existing.consecutive_hours_warning = Boolean(warningMsg);
+      existing.warning_message = warningMsg;
+      existing.updated_at = nowIso();
+      pushAudit(authed, 'UPDATE_ROSTER_ASSIGNMENT', 'shifts', 'roster', existing.id, null, {
+        employee_id: emp.id,
+        work_date: workDate,
+        shift_code: shift.code,
+        consecutive_hours_warning: existing.consecutive_hours_warning,
+      });
+      return { success: true, data: hydrateRosterAssignment(existing) as T };
+    }
+
+    const created: MockRosterRecord = {
+      id: crypto.randomUUID(),
+      employee_id: emp.id,
+      work_date: workDate,
+      shift_id: shift.id,
+      consecutive_hours_warning: Boolean(warningMsg),
+      warning_message: warningMsg,
+      notes: p.notes?.trim() || null,
+      updated_at: nowIso(),
+    };
+    rosterAssignmentsStore.unshift(created);
+    pushAudit(authed, 'ASSIGN_ROSTER', 'shifts', 'roster', created.id, null, {
+      employee_id: emp.id,
+      work_date: workDate,
+      shift_code: shift.code,
+      consecutive_hours_warning: created.consecutive_hours_warning,
+    });
+    return { success: true, data: hydrateRosterAssignment(created) as T };
+  }
+
+  const rosterDelMatch = pathname.match(/^\/shifts\/roster\/([^/]+)$/);
+  if (rosterDelMatch && m === 'DELETE') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.update');
+    if (scope === 'OWN') throw new ApiError(403, 'FORBIDDEN', 'Tidak memiliki izin menghapus roster.');
+    const idx = rosterAssignmentsStore.findIndex((r) => r.id === rosterDelMatch[1]);
+    if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Penugasan roster tidak ditemukan.');
+    const rec = rosterAssignmentsStore[idx]!;
+    if (lockedPeriodsStore.some((lp) => lp.period === rec.work_date.slice(0, 7))) {
+      throw new ApiError(409, 'PERIOD_LOCKED', 'Penugasan pada periode terkunci tidak dapat dihapus.');
+    }
+    rosterAssignmentsStore.splice(idx, 1);
+    pushAudit(authed, 'DELETE_ROSTER', 'shifts', 'roster', rec.id, null, { work_date: rec.work_date });
+    return { success: true, data: { id: rec.id } as T };
+  }
+
+  if (pathname === '/shifts/swaps' && m === 'GET') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.read');
+    const statusFilter = sp.get('status') ?? '';
+    let items = shiftSwapRequestsStore
+      .filter((sw) => {
+        if (scope === 'ALL') return true;
+        const reqEmp = employeesStore.find((e) => e.id === sw.requester_employee_id);
+        const tgtEmp = employeesStore.find((e) => e.id === sw.target_employee_id);
+        if (scope === 'OWN') {
+          return (
+            sw.requester_employee_id === authed.employee_id ||
+            sw.target_employee_id === authed.employee_id
+          );
+        }
+        return (
+          (reqEmp ? isEmployeeInScope(reqEmp, authed, scope) : false) ||
+          (tgtEmp ? isEmployeeInScope(tgtEmp, authed, scope) : false)
+        );
+      })
+      .map((sw) => hydrateShiftSwap(sw));
+    if (statusFilter) items = items.filter((sw) => sw.status === statusFilter);
+    return { success: true, data: items as T };
+  }
+
+  if (pathname === '/shifts/swaps' && m === 'POST') {
+    const authed = requireAuth();
+    requirePermission(authed, 'attendance.create');
+    const p = (body ?? {}) as {
+      requester_roster_id?: string;
+      target_roster_id?: string;
+      reason?: string;
+    };
+    const reqRoster = rosterAssignmentsStore.find((r) => r.id === p.requester_roster_id);
+    const tgtRoster = rosterAssignmentsStore.find((r) => r.id === p.target_roster_id);
+    if (!reqRoster || !tgtRoster) {
+      throw new ApiError(404, 'NOT_FOUND', 'Jadwal roster asal atau tujuan tidak ditemukan.');
+    }
+    if (reqRoster.employee_id === tgtRoster.employee_id) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Tukar shift harus dilakukan dengan rekan kerja yang berbeda.');
+    }
+    if (
+      lockedPeriodsStore.some(
+        (lp) => lp.period === reqRoster.work_date.slice(0, 7) || lp.period === tgtRoster.work_date.slice(0, 7)
+      )
+    ) {
+      throw new ApiError(409, 'PERIOD_LOCKED', 'Tidak dapat mengajukan tukar shift pada periode yang sudah terkunci.');
+    }
+    const reason = (p.reason ?? '').trim();
+    if (!reason) throw new ApiError(400, 'VALIDATION_ERROR', 'Alasan tukar shift wajib diisi.');
+    const created: MockShiftSwapRecord = {
+      id: crypto.randomUUID(),
+      requester_employee_id: reqRoster.employee_id,
+      requester_roster_id: reqRoster.id,
+      target_employee_id: tgtRoster.employee_id,
+      target_roster_id: tgtRoster.id,
+      reason,
+      status: 'PENDING',
+      reviewed_by_name: null,
+      reviewed_at: null,
+      review_notes: null,
+      created_at: nowIso(),
+    };
+    shiftSwapRequestsStore.unshift(created);
+    pushAudit(authed, 'CREATE_SHIFT_SWAP', 'shifts', 'shift_swap', created.id, null, {
+      requester_roster_id: reqRoster.id,
+      target_roster_id: tgtRoster.id,
+    });
+    return { success: true, data: hydrateShiftSwap(created) as T };
+  }
+
+  const swapDecisionMatch = pathname.match(/^\/shifts\/swaps\/([^/]+)\/decision$/);
+  if (swapDecisionMatch && m === 'PATCH') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.update');
+    if (scope === 'OWN') {
+      throw new ApiError(
+        403,
+        'FORBIDDEN',
+        'Persetujuan tukar shift memerlukan peran Manager/HR (BL-10-02).'
+      );
+    }
+    const swap = shiftSwapRequestsStore.find((s) => s.id === swapDecisionMatch[1]);
+    if (!swap) throw new ApiError(404, 'NOT_FOUND', 'Permintaan tukar shift tidak ditemukan.');
+    if (swap.status !== 'PENDING') {
+      throw new ApiError(409, 'ALREADY_PROCESSED', 'Permintaan tukar shift sudah diproses sebelumnya.');
+    }
+    const p = (body ?? {}) as { decision?: 'APPROVED' | 'REJECTED'; review_notes?: string };
+    if (p.decision !== 'APPROVED' && p.decision !== 'REJECTED') {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Keputusan harus APPROVED atau REJECTED.');
+    }
+    swap.status = p.decision;
+    swap.reviewed_by_name = authed.full_name;
+    swap.reviewed_at = nowIso();
+    swap.review_notes = p.review_notes?.trim() || null;
+
+    // BL-10-02: Roster berubah secara otomatis setelah disetujui MGR
+    if (p.decision === 'APPROVED') {
+      const reqRoster = rosterAssignmentsStore.find((r) => r.id === swap.requester_roster_id);
+      const tgtRoster = rosterAssignmentsStore.find((r) => r.id === swap.target_roster_id);
+      if (reqRoster && tgtRoster) {
+        const tempShiftId = reqRoster.shift_id;
+        reqRoster.shift_id = tgtRoster.shift_id;
+        tgtRoster.shift_id = tempShiftId;
+        reqRoster.notes = `Tukar shift disetujui (${authed.full_name})`;
+        tgtRoster.notes = `Tukar shift disetujui (${authed.full_name})`;
+        reqRoster.updated_at = nowIso();
+        tgtRoster.updated_at = nowIso();
+      }
+    }
+    pushAudit(authed, `SHIFT_SWAP_${p.decision}`, 'shifts', 'shift_swap', swap.id, null, {
+      decision: p.decision,
+      review_notes: swap.review_notes,
+    });
+    return { success: true, data: hydrateShiftSwap(swap) as T };
+  }
+
+  if (pathname === '/shifts/holidays' && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'attendance.read');
+    const year = sp.get('year') ?? '';
+    const type = sp.get('type') ?? '';
+    let items = holidaysStore.map((h) => hydrateHoliday(h));
+    if (year) items = items.filter((h) => h.date.startsWith(year));
+    if (type) items = items.filter((h) => h.type === type);
+    items.sort((a, b) => a.date.localeCompare(b.date));
+    return { success: true, data: items as T };
+  }
+
+  if (pathname === '/shifts/holidays' && m === 'POST') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.update');
+    if (scope !== 'ALL') {
+      throw new ApiError(403, 'FORBIDDEN', 'Hanya HR/Admin yang dapat menambah hari libur.');
+    }
+    const p = (body ?? {}) as Partial<HolidayItem>;
+    const date = (p.date ?? '').trim();
+    const name = (p.name ?? '').trim();
+    if (!date || !name) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Tanggal dan nama hari libur wajib diisi.');
+    }
+    const periodCode = date.slice(0, 7);
+    if (lockedPeriodsStore.some((lp) => lp.period === periodCode)) {
+      throw new ApiError(
+        409,
+        'LOCKED_PERIOD_PROTECTED',
+        `Periode ${periodCode} sudah terkunci. Perubahan kalender tidak dapat mengubah hasil periode terkunci (BL-10-04).`
+      );
+    }
+    if (holidaysStore.some((h) => h.date === date)) {
+      throw new ApiError(409, 'DUPLICATE_HOLIDAY_DATE', `Tanggal ${date} sudah terdaftar sebagai hari libur.`);
+    }
+    const created: MockHolidayRecord = {
+      id: crypto.randomUUID(),
+      date,
+      name,
+      type: (p.type as HolidayType) || 'COMPANY',
+      applies_to_leave: p.applies_to_leave ?? true,
+      applies_to_overtime: p.applies_to_overtime ?? true,
+      applies_to_workday: p.applies_to_workday ?? true,
+      description: p.description?.trim() || null,
+      created_at: nowIso(),
+      updated_at: nowIso(),
+    };
+    holidaysStore.push(created);
+    pushAudit(authed, 'CREATE_HOLIDAY', 'shifts', 'holiday', created.id, null, {
+      date: created.date,
+      name: created.name,
+      type: created.type,
+    });
+    return { success: true, data: hydrateHoliday(created) as T };
+  }
+
+  const holidayMatch = pathname.match(/^\/shifts\/holidays\/([^/]+)$/);
+  if (holidayMatch && m === 'DELETE') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.update');
+    if (scope !== 'ALL') {
+      throw new ApiError(403, 'FORBIDDEN', 'Hanya HR/Admin yang dapat menghapus hari libur.');
+    }
+    const idx = holidaysStore.findIndex((h) => h.id === holidayMatch[1]);
+    if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Hari libur tidak ditemukan.');
+    const target = holidaysStore[idx]!;
+    const periodCode = target.date.slice(0, 7);
+    if (lockedPeriodsStore.some((lp) => lp.period === periodCode)) {
+      throw new ApiError(
+        409,
+        'LOCKED_PERIOD_PROTECTED',
+        `Periode ${periodCode} sudah terkunci. Hari libur pada periode terkunci tidak dapat dihapus agar hasil periode terkunci tetap utuh (BL-10-04).`
+      );
+    }
+    holidaysStore.splice(idx, 1);
+    pushAudit(authed, 'DELETE_HOLIDAY', 'shifts', 'holiday', target.id, null, {
+      date: target.date,
+      name: target.name,
+    });
+    return { success: true, data: { id: target.id } as T };
+  }
+
+  if (pathname === '/shifts/workday-rules' && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'attendance.read');
+    return { success: true, data: { ...workdayRuleStore } as T };
+  }
+
+  if (pathname === '/shifts/workday-rules' && m === 'PUT') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.update');
+    if (scope !== 'ALL') {
+      throw new ApiError(403, 'FORBIDDEN', 'Hanya HR/Admin yang dapat mengubah aturan hari kerja.');
+    }
+    const p = (body ?? {}) as Partial<WorkdayRuleConfig>;
+    if (p.pattern) workdayRuleStore.pattern = p.pattern as WorkdayPattern;
+    if (Array.isArray(p.working_days) && p.working_days.length > 0) {
+      workdayRuleStore.working_days = p.working_days;
+    }
+    if (p.standard_hours_per_day !== undefined) {
+      workdayRuleStore.standard_hours_per_day = Number(p.standard_hours_per_day);
+    }
+    if (p.holiday_overtime_multiplier !== undefined) {
+      workdayRuleStore.holiday_overtime_multiplier = Number(p.holiday_overtime_multiplier);
+    }
+    if (p.exclude_holidays_from_leave !== undefined) {
+      workdayRuleStore.exclude_holidays_from_leave = Boolean(p.exclude_holidays_from_leave);
+    }
+    workdayRuleStore.updated_by = authed.full_name;
+    workdayRuleStore.updated_at = nowIso();
+    pushAudit(authed, 'UPDATE_WORKDAY_RULES', 'shifts', 'workday_rules', 'default', null, {
+      ...workdayRuleStore,
+    });
+    return { success: true, data: { ...workdayRuleStore } as T };
+  }
+
+  if (pathname === '/shifts/locked-periods' && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'attendance.read');
+    return { success: true, data: [...lockedPeriodsStore] as T };
+  }
+
+  // ---- HR-09 ATTENDANCE EXTENDED ROUTES ----
+  // TODO: hapus fallback setelah HRS-105 selesai
+  if (pathname === '/attendance/today' && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'attendance.read');
+    const today = todayIso();
+    const empId = authed.employee_id ?? EMP_IDS.BUDI;
+    const rec = attendanceStore.find((r) => r.employee_id === empId && r.attendance_date === today);
+    const pendingCorrection =
+      attendanceCorrectionsStore.find(
+        (c) => c.employee_id === empId && c.attendance_date === today && c.status === 'PENDING'
+      ) ?? null;
+    const isLocked = lockedPeriodsStore.some((lp) => lp.period === today.slice(0, 7));
+    const recentPunches = attendancePunchLogStore
+      .filter((log) => log.employee_id === empId && log.date === today)
+      .slice(0, 6)
+      .map((log) => ({
+        id: log.id,
+        type: log.type,
+        punched_at: log.punched_at,
+        source: log.source,
+        geofence_status: log.geofence_status,
+        distance_m: log.distance_m,
+        status: log.status,
+        message: log.message,
+      }));
+
+    const ctx: AttendanceTodayContext = {
+      date: today,
+      active_shift: {
+        shift_code: 'REG-0917',
+        shift_name: 'Regular Office',
+        start_time: '09:00',
+        end_time: '17:00',
+        grace_period_minutes: attendancePolicyStore.default_grace_period_minutes,
+      },
+      policy: { ...attendancePolicyStore },
+      record: rec ? hydrateAttendanceRecord(rec) : null,
+      pending_correction: pendingCorrection,
+      is_period_locked: isLocked,
+      recent_punches: recentPunches,
+    };
+    return { success: true, data: ctx as T };
+  }
+
+  if (pathname === '/attendance/policy' && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'attendance.read');
+    return { success: true, data: { ...attendancePolicyStore } as T };
+  }
+
+  if (pathname === '/attendance/policy' && m === 'PUT') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.update');
+    if (scope !== 'ALL') {
+      throw new ApiError(403, 'FORBIDDEN', 'Hanya HR Admin (ALL scope) yang dapat mengubah kebijakan kehadiran.');
+    }
+    const p = (body ?? {}) as Partial<AttendancePolicyConfig>;
+    if (p.duplicate_window_minutes !== undefined) {
+      attendancePolicyStore.duplicate_window_minutes = Math.max(1, Number(p.duplicate_window_minutes));
+    }
+    if (p.default_grace_period_minutes !== undefined) {
+      attendancePolicyStore.default_grace_period_minutes = Math.max(0, Number(p.default_grace_period_minutes));
+    }
+    if (p.geofence_enabled !== undefined) {
+      attendancePolicyStore.geofence_enabled = Boolean(p.geofence_enabled);
+    }
+    if (p.geofence_radius_meters !== undefined) {
+      attendancePolicyStore.geofence_radius_meters = Math.max(20, Number(p.geofence_radius_meters));
+    }
+    if (p.geofence_enforcement) {
+      attendancePolicyStore.geofence_enforcement = p.geofence_enforcement as GeofenceEnforcementMode;
+    }
+    if (p.require_photo_for_wfh_field !== undefined) {
+      attendancePolicyStore.require_photo_for_wfh_field = Boolean(p.require_photo_for_wfh_field);
+    }
+    if (p.cutoff_day_of_month !== undefined) {
+      attendancePolicyStore.cutoff_day_of_month = Math.min(28, Math.max(1, Number(p.cutoff_day_of_month)));
+    }
+    attendancePolicyStore.updated_by = authed.full_name;
+    attendancePolicyStore.updated_at = nowIso();
+    pushAudit(authed, 'UPDATE_ATTENDANCE_POLICY', 'attendance', 'policy', 'default', null, {
+      ...attendancePolicyStore,
+    });
+    return { success: true, data: { ...attendancePolicyStore } as T };
+  }
+
+  if (pathname === '/attendance/my-recap' && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'attendance.read');
+    const month = (sp.get('month') ?? '').trim() || todayIso().slice(0, 7);
+    const empId = authed.employee_id ?? EMP_IDS.BUDI;
+    const records = attendanceStore
+      .filter((r) => r.employee_id === empId && r.attendance_date.startsWith(month))
+      .map(hydrateAttendanceRecord)
+      .sort((a, b) => b.attendance_date.localeCompare(a.attendance_date));
+    return { success: true, data: records as T };
+  }
+
+  if (pathname === '/attendance/team-recap' && m === 'GET') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.read');
+    if (scope === 'OWN') {
+      throw new ApiError(403, 'FORBIDDEN', 'Akses Rekap Kehadiran Tim hanya untuk Manager atau HR Admin.');
+    }
+    const month = (sp.get('month') ?? '').trim() || todayIso().slice(0, 7);
+    const q = (sp.get('search') ?? '').trim().toLowerCase();
+    const scopedEmployees = employeesStore.filter((e) => isEmployeeInScope(e, authed, scope));
+    let rows = buildAttendanceRecapRows(scopedEmployees, month);
+    if (q) {
+      rows = rows.filter(
+        (r) =>
+          r.employee_name.toLowerCase().includes(q) ||
+          r.employee_number.toLowerCase().includes(q) ||
+          r.department_name.toLowerCase().includes(q)
+      );
+    }
+    return { success: true, data: rows as T };
+  }
+
+  if (pathname === '/attendance/company-recap' && m === 'GET') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.read');
+    if (scope !== 'ALL') {
+      throw new ApiError(403, 'FORBIDDEN', 'Akses Rekap Kehadiran Perusahaan hanya untuk HR Admin (ALL scope).');
+    }
+    const month = (sp.get('month') ?? '').trim() || todayIso().slice(0, 7);
+    const q = (sp.get('search') ?? '').trim().toLowerCase();
+    const deptFilter = (sp.get('department_id') ?? '').trim();
+    const branchFilter = (sp.get('branch_id') ?? '').trim();
+    let targetEmployees = [...employeesStore];
+    if (deptFilter) targetEmployees = targetEmployees.filter((e) => e.department_id === deptFilter);
+    if (branchFilter) targetEmployees = targetEmployees.filter((e) => e.branch_id === branchFilter);
+    let rows = buildAttendanceRecapRows(targetEmployees, month);
+    if (q) {
+      rows = rows.filter(
+        (r) =>
+          r.employee_name.toLowerCase().includes(q) ||
+          r.employee_number.toLowerCase().includes(q) ||
+          r.department_name.toLowerCase().includes(q)
+      );
+    }
+    return { success: true, data: rows as T };
+  }
+
+  if (pathname === '/attendance/corrections' && m === 'GET') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.read');
+    const statusFilter = (sp.get('status') ?? '').trim();
+    const q = (sp.get('search') ?? '').trim().toLowerCase();
+    let rows = attendanceCorrectionsStore.filter((c) => {
+      const emp = employeesStore.find((e) => e.id === c.employee_id);
+      return emp ? isEmployeeInScope(emp, authed, scope) : false;
+    });
+    if (statusFilter) rows = rows.filter((c) => c.status === statusFilter);
+    if (q) {
+      rows = rows.filter(
+        (c) =>
+          c.employee_name.toLowerCase().includes(q) ||
+          c.employee_number.toLowerCase().includes(q) ||
+          c.reason.toLowerCase().includes(q)
+      );
+    }
+    return { success: true, data: rows as T };
+  }
+
+  if (pathname === '/attendance/corrections' && m === 'POST') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.create');
+    const p = (body ?? {}) as {
+      employee_id?: string;
+      attendance_date: string;
+      requested_clock_in?: string | null;
+      requested_clock_out?: string | null;
+      work_mode?: WorkMode;
+      reason: string;
+      attachment_name?: string | null;
+    };
+    const targetEmpId = p.employee_id || authed.employee_id;
+    if (!targetEmpId) {
+      throw new ApiError(400, 'BAD_REQUEST', 'Akun tidak terhubung ke profil karyawan.');
+    }
+    const emp = employeesStore.find((e) => e.id === targetEmpId);
+    if (!emp) throw new ApiError(404, 'NOT_FOUND', 'Karyawan tidak ditemukan.');
+    if (!isEmployeeInScope(emp, authed, scope)) {
+      throw new ApiError(403, 'FORBIDDEN', 'Tidak memiliki izin mengajukan koreksi untuk karyawan ini.');
+    }
+    if (!p.attendance_date || !p.reason?.trim()) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Tanggal kehadiran dan alasan koreksi wajib diisi.');
+    }
+
+    const existingRec = attendanceStore.find(
+      (r) => r.employee_id === targetEmpId && r.attendance_date === p.attendance_date
+    );
+    const periodCode = p.attendance_date.slice(0, 7);
+    const isLocked = lockedPeriodsStore.some((lp) => lp.period === periodCode);
+    const dept = departmentsStore.find((d) => d.id === emp.department_id);
+
+    // BL-09-04: preserve original clock_in/clock_out; BL-09-05: locked period -> next period adjustment (BRL-03)
+    const created: AttendanceCorrectionItem = {
+      id: makeUuid('97200000'),
+      employee_id: targetEmpId,
+      employee_number: emp.employee_number,
+      employee_name: emp.full_name,
+      department_id: emp.department_id,
+      department_name: dept?.department_name ?? '-',
+      attendance_date: p.attendance_date,
+      original_clock_in: existingRec?.clock_in ?? null,
+      original_clock_out: existingRec?.clock_out ?? null,
+      requested_clock_in: p.requested_clock_in || null,
+      requested_clock_out: p.requested_clock_out || null,
+      effective_clock_in: existingRec?.clock_in ?? null,
+      effective_clock_out: existingRec?.clock_out ?? null,
+      work_mode: p.work_mode ?? existingRec?.work_mode ?? 'WFO',
+      reason: p.reason.trim(),
+      attachment_name: p.attachment_name?.trim() || null,
+      status: 'PENDING',
+      is_locked_period_adjustment: isLocked,
+      adjustment_target_period: isLocked ? nextMonthCode(periodCode) : null,
+      reviewed_by_name: null,
+      reviewed_at: null,
+      review_notes: null,
+      created_at: nowIso(),
+    };
+    attendanceCorrectionsStore.unshift(created);
+    pushAudit(authed, 'CREATE_ATTENDANCE_CORRECTION', 'attendance', 'correction', created.id, null, {
+      attendance_date: created.attendance_date,
+      is_locked_period_adjustment: isLocked,
+      adjustment_target_period: created.adjustment_target_period,
+    });
+    return { success: true, data: created as T };
+  }
+
+  const correctionDecisionMatch = pathname.match(/^\/attendance\/corrections\/([^/]+)\/decision$/);
+  if (correctionDecisionMatch && m === 'PATCH') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.update');
+    if (scope === 'OWN') {
+      throw new ApiError(403, 'FORBIDDEN', 'Karyawan tidak dapat menyetujui koreksi kehadiran sendiri.');
+    }
+    const item = attendanceCorrectionsStore.find((c) => c.id === correctionDecisionMatch[1]);
+    if (!item) throw new ApiError(404, 'NOT_FOUND', 'Pengajuan koreksi tidak ditemukan.');
+    const emp = employeesStore.find((e) => e.id === item.employee_id);
+    if (!emp || !isEmployeeInScope(emp, authed, scope)) {
+      throw new ApiError(403, 'FORBIDDEN', 'Tidak memiliki izin memproses koreksi untuk karyawan ini.');
+    }
+    const p = (body ?? {}) as { decision: 'APPROVED' | 'REJECTED'; review_notes?: string };
+    item.status = p.decision as AttendanceCorrectionStatus;
+    item.reviewed_by_name = authed.full_name;
+    item.reviewed_at = nowIso();
+    item.review_notes = p.review_notes?.trim() || null;
+
+    if (p.decision === 'APPROVED') {
+      item.effective_clock_in = item.requested_clock_in;
+      item.effective_clock_out = item.requested_clock_out;
+      // Only mutate the attendance record directly if period is NOT locked (BL-09-04 & BL-09-05)
+      if (!item.is_locked_period_adjustment) {
+        const existingRec = attendanceStore.find(
+          (r) => r.employee_id === item.employee_id && r.attendance_date === item.attendance_date
+        );
+        const lateMins = calcLateMinutes(
+          item.requested_clock_in,
+          '09:00',
+          attendancePolicyStore.default_grace_period_minutes
+        );
+        const nextStatus: AttendanceStatus = lateMins > 0 ? 'LATE' : 'PRESENT';
+        if (existingRec) {
+          existingRec.original_clock_in = existingRec.original_clock_in ?? existingRec.clock_in;
+          existingRec.original_clock_out = existingRec.original_clock_out ?? existingRec.clock_out;
+          existingRec.clock_in = item.requested_clock_in;
+          existingRec.clock_out = item.requested_clock_out;
+          existingRec.work_mode = item.work_mode;
+          existingRec.status = nextStatus;
+          existingRec.updated_by = authed.id;
+          existingRec.updated_at = nowIso();
+        } else {
+          attendanceStore.unshift({
+            id: makeUuid('97000000'),
+            employee_id: item.employee_id,
+            attendance_date: item.attendance_date,
+            clock_in: item.requested_clock_in,
+            clock_out: item.requested_clock_out,
+            original_clock_in: item.original_clock_in,
+            original_clock_out: item.original_clock_out,
+            status: nextStatus,
+            work_mode: item.work_mode,
+            source: 'MANUAL',
+            notes: `Disetujui melalui koreksi kehadiran: ${item.reason}`,
+            updated_by: authed.id,
+            created_at: nowIso(),
+            updated_at: nowIso(),
+          });
+        }
+      }
+    }
+    pushAudit(authed, 'DECIDE_ATTENDANCE_CORRECTION', 'attendance', 'correction', item.id, null, {
+      decision: p.decision,
+      is_locked_period_adjustment: item.is_locked_period_adjustment,
+    });
+    return { success: true, data: item as T };
+  }
+
+  if (pathname === '/attendance/biometric/devices' && m === 'GET') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.read');
+    if (scope !== 'ALL') {
+      throw new ApiError(403, 'FORBIDDEN', 'Akses perangkat biometrik hanya untuk HR/IT Admin (ALL scope).');
+    }
+    return {
+      success: true,
+      data: biometricDevicesStore.map((d) => ({
+        ...d,
+        mapped_employee_count: biometricMappingsStore.filter((mItem) => mItem.device_id === d.id).length,
+      })) as T,
+    };
+  }
+
+  if (pathname === '/attendance/biometric/devices' && m === 'POST') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.update');
+    if (scope !== 'ALL') {
+      throw new ApiError(403, 'FORBIDDEN', 'Hanya HR/IT Admin yang dapat mendaftarkan perangkat biometrik.');
+    }
+    const p = (body ?? {}) as {
+      device_code: string;
+      device_name: string;
+      branch_id: string;
+      adapter_type: BiometricAdapterType;
+      endpoint_address: string;
+    };
+    if (!p.device_code?.trim() || !p.device_name?.trim()) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Kode dan nama perangkat wajib diisi.');
+    }
+    const branch = branchesStore.find((b) => b.id === p.branch_id);
+    const created: BiometricDeviceItem = {
+      id: makeUuid('97300000'),
+      device_code: p.device_code.trim().toUpperCase(),
+      device_name: p.device_name.trim(),
+      branch_id: p.branch_id,
+      branch_name: branch?.branch_name ?? 'Head Office',
+      adapter_type: p.adapter_type || 'ZKTECO',
+      endpoint_address: p.endpoint_address?.trim() || '192.168.1.50:4370',
+      is_active: true,
+      last_synced_at: null,
+      mapped_employee_count: 0,
+    };
+    biometricDevicesStore.unshift(created);
+    return { success: true, data: created as T };
+  }
+
+  const bioSyncMatch = pathname.match(/^\/attendance\/biometric\/devices\/([^/]+)\/sync$/);
+  if (bioSyncMatch && m === 'POST') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.update');
+    if (scope !== 'ALL') {
+      throw new ApiError(403, 'FORBIDDEN', 'Hanya HR/IT Admin yang dapat menyinkronkan perangkat biometrik.');
+    }
+    const dev = biometricDevicesStore.find((d) => d.id === bioSyncMatch[1]);
+    if (!dev) throw new ApiError(404, 'NOT_FOUND', 'Perangkat biometrik tidak ditemukan.');
+    dev.last_synced_at = nowIso();
+    biometricSyncLogsStore.unshift({
+      id: makeUuid('97500000'),
+      device_code: dev.device_code,
+      device_user_id: 'BIO-1001',
+      employee_name: 'Budi Santoso',
+      punched_at: nowIso(),
+      punch_type: 'IN',
+      result: 'REJECTED_DUPLICATE',
+      message: `Catatan identik dalam jendela ${attendancePolicyStore.duplicate_window_minutes} menit ditolak (BL-09-01).`,
+    });
+    return {
+      success: true,
+      data: {
+        device: dev,
+        imported_count: 1,
+        duplicate_rejected_count: 1,
+      } as T,
+    };
+  }
+
+  if (pathname === '/attendance/biometric/mappings' && m === 'GET') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.read');
+    if (scope !== 'ALL') {
+      throw new ApiError(403, 'FORBIDDEN', 'Akses pemetaan biometrik hanya untuk HR/IT Admin (ALL scope).');
+    }
+    return { success: true, data: [...biometricMappingsStore] as T };
+  }
+
+  if (pathname === '/attendance/biometric/mappings' && m === 'POST') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.update');
+    if (scope !== 'ALL') {
+      throw new ApiError(403, 'FORBIDDEN', 'Hanya HR/IT Admin yang dapat memetakan perangkat biometrik.');
+    }
+    const p = (body ?? {}) as { device_id: string; device_user_id: string; employee_id: string };
+    const dev = biometricDevicesStore.find((d) => d.id === p.device_id);
+    const emp = employeesStore.find((e) => e.id === p.employee_id);
+    if (!dev || !emp) throw new ApiError(404, 'NOT_FOUND', 'Perangkat atau karyawan tidak ditemukan.');
+    const dup = biometricMappingsStore.find(
+      (item) => item.device_id === p.device_id && item.device_user_id === p.device_user_id.trim()
+    );
+    if (dup) {
+      throw new ApiError(409, 'DUPLICATE_MAPPING', 'PIN/ID perangkat tersebut sudah dipetakan ke karyawan lain.');
+    }
+    const dept = departmentsStore.find((d) => d.id === emp.department_id);
+    const created: BiometricMappingItem = {
+      id: makeUuid('97400000'),
+      device_id: dev.id,
+      device_code: dev.device_code,
+      device_name: dev.device_name,
+      device_user_id: p.device_user_id.trim(),
+      employee_id: emp.id,
+      employee_number: emp.employee_number,
+      employee_name: emp.full_name,
+      department_name: dept?.department_name ?? '-',
+      created_at: nowIso(),
+    };
+    biometricMappingsStore.unshift(created);
+    return { success: true, data: created as T };
+  }
+
+  const bioMapDeleteMatch = pathname.match(/^\/attendance\/biometric\/mappings\/([^/]+)$/);
+  if (bioMapDeleteMatch && m === 'DELETE') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.update');
+    if (scope !== 'ALL') {
+      throw new ApiError(403, 'FORBIDDEN', 'Hanya HR/IT Admin yang dapat menghapus pemetaan biometrik.');
+    }
+    const idx = biometricMappingsStore.findIndex((item) => item.id === bioMapDeleteMatch[1]);
+    if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Pemetaan tidak ditemukan.');
+    biometricMappingsStore.splice(idx, 1);
+    return { success: true, data: { deleted: true } as T };
+  }
+
+  if (pathname === '/attendance/biometric/logs' && m === 'GET') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.read');
+    if (scope !== 'ALL') {
+      throw new ApiError(403, 'FORBIDDEN', 'Akses log biometrik hanya untuk HR/IT Admin (ALL scope).');
+    }
+    return { success: true, data: [...biometricSyncLogsStore] as T };
+  }
+
+  if (pathname === '/attendance/periods' && m === 'GET') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.read');
+    if (scope !== 'ALL') {
+      throw new ApiError(403, 'FORBIDDEN', 'Akses Penguncian Periode hanya untuk HR/Payroll Admin (ALL scope).');
+    }
+    const hydratedPeriods = attendancePeriodsStore.map((per) => {
+      const pendingCount = attendanceCorrectionsStore.filter(
+        (c) => c.attendance_date.startsWith(per.period) && c.status === 'PENDING'
+      ).length;
+      return {
+        ...per,
+        employee_count: employeesStore.length,
+        pending_correction_count: pendingCount,
+      };
+    });
+    return { success: true, data: hydratedPeriods as T };
+  }
+
+  const lockPeriodMatch = pathname.match(/^\/attendance\/periods\/([^/]+)\/lock$/);
+  if (lockPeriodMatch && m === 'POST') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.update');
+    if (scope !== 'ALL') {
+      throw new ApiError(403, 'FORBIDDEN', 'Hanya HR/Payroll Admin yang dapat mengunci periode kehadiran.');
+    }
+    const periodCode = lockPeriodMatch[1] ?? '';
+    const target = attendancePeriodsStore.find((p) => p.period === periodCode);
+    if (!target) throw new ApiError(404, 'NOT_FOUND', 'Periode kehadiran tidak ditemukan.');
+    if (target.status === 'LOCKED') {
+      throw new ApiError(409, 'ALREADY_LOCKED', `Periode ${periodCode} sudah terkunci.`);
+    }
+    target.status = 'LOCKED';
+    target.locked_at = nowIso();
+    target.locked_by = authed.full_name;
+    target.payroll_dispatched_at = nowIso();
+    target.payroll_batch_ref = `INT04-${periodCode.replace('-', '')}-${String(Date.now()).slice(-4)}`;
+
+    if (!lockedPeriodsStore.some((lp) => lp.period === periodCode)) {
+      lockedPeriodsStore.unshift({
+        period: periodCode,
+        label: target.label,
+        locked_at: target.locked_at,
+        locked_by: authed.full_name,
+        snapshot_holiday_count: 1,
+        snapshot_workdays: 22,
+      });
+    }
+    pushAudit(authed, 'LOCK_ATTENDANCE_PERIOD', 'attendance', 'period', periodCode, null, {
+      payroll_batch_ref: target.payroll_batch_ref,
+      employee_count: employeesStore.length,
+    });
+    return { success: true, data: { ...target } as T };
+  }
+
+  const payrollSnapshotMatch = pathname.match(/^\/attendance\/periods\/([^/]+)\/payroll-snapshot$/);
+  if (payrollSnapshotMatch && m === 'GET') {
+    const authed = requireAuth();
+    const scope = requirePermission(authed, 'attendance.read');
+    if (scope !== 'ALL') {
+      throw new ApiError(403, 'FORBIDDEN', 'Akses snapshot payroll INT-04 hanya untuk HR/Payroll Admin.');
+    }
+    const periodCode = payrollSnapshotMatch[1] ?? '';
+    const recap = buildAttendanceRecapRows(employeesStore, periodCode);
+    const snapshot: PayrollAttendanceSnapshotItem[] = recap.map((row) => ({
+      employee_id: row.employee_id,
+      employee_number: row.employee_number,
+      employee_name: row.employee_name,
+      department_name: row.department_name,
+      present_days: row.present_days,
+      late_days: row.late_days,
+      late_minutes: row.total_late_minutes,
+      early_leave_days: row.early_leave_days,
+      absent_days: row.absent_days,
+      leave_days: row.leave_days,
+      total_work_hours: row.total_work_hours,
+      prior_period_adjustments: attendanceCorrectionsStore.filter(
+        (c) =>
+          c.employee_id === row.employee_id &&
+          c.is_locked_period_adjustment &&
+          c.adjustment_target_period === periodCode &&
+          c.status === 'APPROVED'
+      ).length,
+    }));
+    return { success: true, data: snapshot as T };
+  }
+
   throw new ApiError(404, 'NOT_FOUND', `Mock route not implemented: ${m} ${pathname}`);
+}
+
+// =========================================================================
+// In-memory stores & helpers for HR-09 Attendance fallback
+// TODO: hapus fallback setelah HRS-105 selesai
+// =========================================================================
+function timeHmToMinutes(hm: string | null): number | null {
+  if (!hm) return null;
+  const [h, m] = hm.split(':').map(Number);
+  if (h === undefined || m === undefined || Number.isNaN(h) || Number.isNaN(m)) return null;
+  return h * 60 + m;
+}
+
+function calcLateMinutes(clockIn: string | null, shiftStart: string, graceMinutes: number): number {
+  const inMin = timeHmToMinutes(clockIn);
+  const startMin = timeHmToMinutes(shiftStart);
+  if (inMin === null || startMin === null) return 0;
+  const diff = inMin - (startMin + graceMinutes);
+  return diff > 0 ? diff : 0;
+}
+
+function calcEarlyLeaveMinutes(clockOut: string | null, shiftEnd: string): number {
+  const outMin = timeHmToMinutes(clockOut);
+  const endMin = timeHmToMinutes(shiftEnd);
+  if (outMin === null || endMin === null) return 0;
+  const diff = endMin - outMin;
+  return diff > 0 ? diff : 0;
+}
+
+function nextMonthCode(period: string): string {
+  const [y, m] = period.split('-').map(Number);
+  if (!y || !m) return period;
+  const nextM = m === 12 ? 1 : m + 1;
+  const nextY = m === 12 ? y + 1 : y;
+  return `${nextY}-${String(nextM).padStart(2, '0')}`;
+}
+
+const attendancePolicyStore: AttendancePolicyConfig = {
+  duplicate_window_minutes: 5,
+  default_grace_period_minutes: 10,
+  geofence_enabled: true,
+  geofence_radius_meters: 150,
+  geofence_enforcement: 'REJECT',
+  require_photo_for_wfh_field: false,
+  cutoff_day_of_month: 25,
+  updated_by: 'System Super Admin',
+  updated_at: '2026-12-01T08:00:00Z',
+};
+
+interface MockPunchLogEntry {
+  id: string;
+  employee_id: string;
+  date: string;
+  type: 'CLOCK_IN' | 'CLOCK_OUT';
+  punched_at: string;
+  timestamp_ms: number;
+  source: AttendanceSource;
+  geofence_status: GeofenceStatus;
+  distance_m: number | null;
+  status: 'ACCEPTED' | 'REJECTED_DUPLICATE' | 'REJECTED_GEOFENCE';
+  message: string;
+}
+
+const attendancePunchLogStore: MockPunchLogEntry[] = [
+  {
+    id: '97100000-0000-4000-8000-000000000001',
+    employee_id: EMP_IDS.BUDI,
+    date: todayIso(),
+    type: 'CLOCK_IN',
+    punched_at: `${todayIso()}T08:42:00Z`,
+    timestamp_ms: Date.now() - 3600_000,
+    source: 'WEB_PWA',
+    geofence_status: 'IN_RADIUS',
+    distance_m: 32,
+    status: 'ACCEPTED',
+    message: 'Clock in berhasil dicatat dalam radius geofence HQ Jakarta.',
+  },
+];
+
+const attendanceCorrectionsStore: AttendanceCorrectionItem[] = [
+  {
+    id: '97200000-0000-4000-8000-000000000001',
+    employee_id: EMP_IDS.BUDI,
+    employee_number: 'EMP-2024-0001',
+    employee_name: 'Budi Santoso',
+    department_id: DEPT_IDS.ENG,
+    department_name: 'Engineering',
+    attendance_date: offsetDateIso(1),
+    original_clock_in: '08:55',
+    original_clock_out: null,
+    requested_clock_in: '08:55',
+    requested_clock_out: '17:30',
+    effective_clock_in: '08:55',
+    effective_clock_out: null,
+    work_mode: 'WFO',
+    reason: 'Lupa clock out setelah deployment produksi.',
+    attachment_name: 'bukti-deploy.png',
+    status: 'PENDING',
+    is_locked_period_adjustment: false,
+    adjustment_target_period: null,
+    reviewed_by_name: null,
+    reviewed_at: null,
+    review_notes: null,
+    created_at: nowIso(),
+  },
+  {
+    id: '97200000-0000-4000-8000-000000000002',
+    employee_id: EMP_IDS.SITI,
+    employee_number: 'EMP-2024-0002',
+    employee_name: 'Siti Rahayu',
+    department_id: DEPT_IDS.HR,
+    department_name: 'Human Resources',
+    attendance_date: '2026-11-18',
+    original_clock_in: '09:30',
+    original_clock_out: '17:15',
+    requested_clock_in: '08:50',
+    requested_clock_out: '17:15',
+    effective_clock_in: '08:50',
+    effective_clock_out: '17:15',
+    work_mode: 'FIELD',
+    reason: 'Kunjungan klien pagi — penyesuaian periode November yang sudah terkunci (BRL-03).',
+    attachment_name: 'surat-tugas-nov.pdf',
+    status: 'APPROVED',
+    is_locked_period_adjustment: true,
+    adjustment_target_period: '2026-12',
+    reviewed_by_name: 'System Super Admin',
+    reviewed_at: '2026-12-02T09:15:00Z',
+    review_notes: 'Disetujui sebagai penyesuaian periode 2026-12.',
+    created_at: '2026-12-01T10:00:00Z',
+  },
+];
+
+const biometricDevicesStore: BiometricDeviceItem[] = [
+  {
+    id: '97300000-0000-4000-8000-000000000001',
+    device_code: 'BIO-JKT-01',
+    device_name: 'ZKTeco Lobby Utama HQ Jakarta',
+    branch_id: BRANCH_IDS.JKT,
+    branch_name: 'Jakarta Head Office',
+    adapter_type: 'ZKTECO',
+    endpoint_address: '10.10.1.21:4370',
+    is_active: true,
+    last_synced_at: '2026-12-23T08:45:00Z',
+    mapped_employee_count: 2,
+  },
+  {
+    id: '97300000-0000-4000-8000-000000000002',
+    device_code: 'BIO-SBY-01',
+    device_name: 'Fingerspot Cabang Surabaya',
+    branch_id: BRANCH_IDS.SBY,
+    branch_name: 'Surabaya Branch',
+    adapter_type: 'FINGERSPOT',
+    endpoint_address: 'https://bio-sby.internal/webhook',
+    is_active: true,
+    last_synced_at: '2026-12-23T08:30:00Z',
+    mapped_employee_count: 1,
+  },
+];
+
+const biometricMappingsStore: BiometricMappingItem[] = [
+  {
+    id: '97400000-0000-4000-8000-000000000001',
+    device_id: '97300000-0000-4000-8000-000000000001',
+    device_code: 'BIO-JKT-01',
+    device_name: 'ZKTeco Lobby Utama HQ Jakarta',
+    device_user_id: 'BIO-1001',
+    employee_id: EMP_IDS.BUDI,
+    employee_number: 'EMP-2024-0001',
+    employee_name: 'Budi Santoso',
+    department_name: 'Engineering',
+    created_at: '2026-10-01T08:00:00Z',
+  },
+  {
+    id: '97400000-0000-4000-8000-000000000002',
+    device_id: '97300000-0000-4000-8000-000000000001',
+    device_code: 'BIO-JKT-01',
+    device_name: 'ZKTeco Lobby Utama HQ Jakarta',
+    device_user_id: 'BIO-1002',
+    employee_id: EMP_IDS.SITI,
+    employee_number: 'EMP-2024-0002',
+    employee_name: 'Siti Rahayu',
+    department_name: 'Human Resources',
+    created_at: '2026-10-01T08:05:00Z',
+  },
+];
+
+const biometricSyncLogsStore: BiometricSyncLogItem[] = [
+  {
+    id: '97500000-0000-4000-8000-000000000001',
+    device_code: 'BIO-JKT-01',
+    device_user_id: 'BIO-1001',
+    employee_name: 'Budi Santoso',
+    punched_at: '2026-12-23T08:42:00Z',
+    punch_type: 'IN',
+    result: 'ACCEPTED',
+    message: 'Sinkronisasi berhasil ke catatan kehadiran.',
+  },
+  {
+    id: '97500000-0000-4000-8000-000000000002',
+    device_code: 'BIO-JKT-01',
+    device_user_id: 'BIO-1001',
+    employee_name: 'Budi Santoso',
+    punched_at: '2026-12-23T08:43:15Z',
+    punch_type: 'IN',
+    result: 'REJECTED_DUPLICATE',
+    message: 'Catatan ganda dalam jendela 5 menit ditolak otomatis (BL-09-01).',
+  },
+];
+
+const attendancePeriodsStore: AttendancePeriodItem[] = [
+  {
+    period: todayIso().slice(0, 7),
+    label: 'Desember 2026',
+    cutoff_date: `${todayIso().slice(0, 7)}-25`,
+    status: 'OPEN',
+    employee_count: 10,
+    pending_correction_count: 1,
+    locked_at: null,
+    locked_by: null,
+    payroll_dispatched_at: null,
+    payroll_batch_ref: null,
+  },
+  {
+    period: '2026-11',
+    label: 'November 2026',
+    cutoff_date: '2026-11-25',
+    status: 'LOCKED',
+    employee_count: 10,
+    pending_correction_count: 0,
+    locked_at: '2026-11-26T02:00:00Z',
+    locked_by: 'System Super Admin',
+    payroll_dispatched_at: '2026-11-26T02:00:05Z',
+    payroll_batch_ref: 'INT04-202611-0001',
+  },
+];
+
+function buildAttendanceRecapRows(
+  employees: typeof employeesStore,
+  month: string
+): AttendanceRecapRow[] {
+  return employees.map((emp) => {
+    const dept = departmentsStore.find((d) => d.id === emp.department_id);
+    const branch = branchesStore.find((b) => b.id === emp.branch_id);
+    const pos = positionsStore.find((p) => p.id === emp.position_id);
+    const empRecords = attendanceStore
+      .filter((r) => r.employee_id === emp.id && r.attendance_date.startsWith(month))
+      .map(hydrateAttendanceRecord);
+
+    const presentDays = empRecords.filter((r) => r.status === 'PRESENT').length;
+    const lateDays = empRecords.filter((r) => r.status === 'LATE').length;
+    const earlyLeaveDays = empRecords.filter((r) => (r.early_leave_minutes ?? 0) > 0).length;
+    const leaveDays = empRecords.filter((r) => r.status === 'ON_LEAVE').length;
+    const absentDays = empRecords.filter((r) => r.status === 'ABSENT').length;
+    const totalLateMinutes = empRecords.reduce((sum, r) => sum + (r.late_minutes ?? 0), 0);
+    const totalEarlyLeaveMinutes = empRecords.reduce(
+      (sum, r) => sum + (r.early_leave_minutes ?? 0),
+      0
+    );
+    const totalWorkHours =
+      Math.round(empRecords.reduce((sum, r) => sum + (r.work_hours ?? 0), 0) * 10) / 10;
+    const outOfGeofenceCount = empRecords.filter(
+      (r) => r.geofence_status === 'OUT_OF_RADIUS'
+    ).length;
+    const pendingCorrections = attendanceCorrectionsStore.filter(
+      (c) =>
+        c.employee_id === emp.id && c.attendance_date.startsWith(month) && c.status === 'PENDING'
+    ).length;
+
+    return {
+      employee_id: emp.id,
+      employee_number: emp.employee_number,
+      employee_name: emp.full_name,
+      department_id: emp.department_id,
+      department_name: dept?.department_name ?? '-',
+      branch_name: branch?.branch_name ?? '-',
+      position_name: pos?.position_name ?? '-',
+      present_days: presentDays,
+      late_days: lateDays,
+      early_leave_days: earlyLeaveDays,
+      leave_days: leaveDays,
+      absent_days: absentDays,
+      total_late_minutes: totalLateMinutes,
+      total_early_leave_minutes: totalEarlyLeaveMinutes,
+      total_work_hours: totalWorkHours,
+      out_of_geofence_count: outOfGeofenceCount,
+      pending_corrections: pendingCorrections,
+    };
+  });
+}
+
+// =========================================================================
+// In-memory stores & helpers for HR-10 Shift & Roster fallback
+// TODO: hapus fallback setelah HRS-100 selesai
+// =========================================================================
+interface MockRosterRecord {
+  id: string;
+  employee_id: string;
+  work_date: string;
+  shift_id: string;
+  consecutive_hours_warning: boolean;
+  warning_message: string | null;
+  notes: string | null;
+  updated_at: string;
+}
+
+interface MockShiftSwapRecord {
+  id: string;
+  requester_employee_id: string;
+  requester_roster_id: string;
+  target_employee_id: string;
+  target_roster_id: string;
+  reason: string;
+  status: ShiftSwapStatus;
+  reviewed_by_name: string | null;
+  reviewed_at: string | null;
+  review_notes: string | null;
+  created_at: string;
+}
+
+interface MockHolidayRecord {
+  id: string;
+  date: string;
+  name: string;
+  type: HolidayType;
+  applies_to_leave: boolean;
+  applies_to_overtime: boolean;
+  applies_to_workday: boolean;
+  description: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+function computeShiftWorkHours(
+  startTime: string,
+  endTime: string,
+  breakMinutes: number,
+  isOvernight: boolean
+): number {
+  const [sh = 0, sm = 0] = startTime.split(':').map(Number);
+  const [eh = 0, em = 0] = endTime.split(':').map(Number);
+  let startTotal = sh * 60 + sm;
+  let endTotal = eh * 60 + em;
+  if (isOvernight || endTotal <= startTotal) {
+    endTotal += 24 * 60;
+  }
+  const netMinutes = Math.max(0, endTotal - startTotal - breakMinutes);
+  return Math.round((netMinutes / 60) * 10) / 10;
+}
+
+const shiftPolicyStore: ShiftPolicyConfig = {
+  max_consecutive_hours: 12,
+  max_consecutive_days: 6,
+  min_rest_hours_between_shifts: 11,
+  updated_by: 'System Admin',
+  updated_at: '2026-11-01T08:00:00.000Z',
+};
+
+const shiftDefinitionsStore: ShiftDefinitionItem[] = [
+  {
+    id: 'shift-reg-01',
+    code: 'REG-08',
+    name: 'Regular Office',
+    start_time: '08:00',
+    end_time: '17:00',
+    break_minutes: 60,
+    work_hours: 8,
+    is_overnight: false,
+    grace_period_minutes: 15,
+    color: '#2563EB',
+    is_active: true,
+    description: 'Jam kerja standar kantor pusat dan cabang',
+    updated_at: '2026-11-01T08:00:00.000Z',
+  },
+  {
+    id: 'shift-pagi-02',
+    code: 'OPS-P1',
+    name: 'Shift Pagi Operasional',
+    start_time: '06:00',
+    end_time: '14:00',
+    break_minutes: 30,
+    work_hours: 7.5,
+    is_overnight: false,
+    grace_period_minutes: 10,
+    color: '#0D9488',
+    is_active: true,
+    description: 'Shift pagi layanan & operasional',
+    updated_at: '2026-11-01T08:00:00.000Z',
+  },
+  {
+    id: 'shift-sore-03',
+    code: 'OPS-S2',
+    name: 'Shift Siang / Sore',
+    start_time: '14:00',
+    end_time: '22:00',
+    break_minutes: 30,
+    work_hours: 7.5,
+    is_overnight: false,
+    grace_period_minutes: 10,
+    color: '#D97706',
+    is_active: true,
+    description: 'Shift siang hingga malam operasional',
+    updated_at: '2026-11-01T08:00:00.000Z',
+  },
+  {
+    id: 'shift-malam-04',
+    code: 'OPS-M3',
+    name: 'Shift Malam (Overnight)',
+    start_time: '22:00',
+    end_time: '06:00',
+    break_minutes: 30,
+    work_hours: 7.5,
+    is_overnight: true,
+    grace_period_minutes: 10,
+    color: '#7C3AED',
+    is_active: true,
+    description: 'Shift malam lintas hari untuk tim NOC & operasional 24/7',
+    updated_at: '2026-11-01T08:00:00.000Z',
+  },
+  {
+    id: 'shift-ext-05',
+    code: 'EXT-14',
+    name: 'Shift Extended 14 Jam',
+    start_time: '07:00',
+    end_time: '22:00',
+    break_minutes: 60,
+    work_hours: 14,
+    is_overnight: false,
+    grace_period_minutes: 10,
+    color: '#DC2626',
+    is_active: true,
+    description: 'Shift siaga khusus (melebihi batas 12 jam berturut-turut — memicu peringatan BL-10-01)',
+    updated_at: '2026-11-01T08:00:00.000Z',
+  },
+];
+
+const lockedPeriodsStore: LockedPeriodItem[] = [
+  {
+    period: '2026-11',
+    label: 'November 2026',
+    locked_at: '2026-12-01T09:00:00.000Z',
+    locked_by: 'HR Manager',
+    snapshot_holiday_count: 1,
+    snapshot_workdays: 20,
+  },
+];
+
+const workdayRuleStore: WorkdayRuleConfig = {
+  pattern: 'FIVE_DAY',
+  working_days: [1, 2, 3, 4, 5],
+  standard_hours_per_day: 8,
+  holiday_overtime_multiplier: 3.0,
+  exclude_holidays_from_leave: true,
+  updated_by: 'HR Manager',
+  updated_at: '2026-11-01T08:00:00.000Z',
+};
+
+const holidaysStore: MockHolidayRecord[] = [
+  {
+    id: 'hol-2026-11-10',
+    date: '2026-11-10',
+    name: 'Hari Pahlawan (Contoh Periode Terkunci)',
+    type: 'COMPANY',
+    applies_to_leave: true,
+    applies_to_overtime: true,
+    applies_to_workday: true,
+    description: 'Libur perusahaan pada periode November 2026 yang telah terkunci.',
+    created_at: '2026-10-01T08:00:00.000Z',
+    updated_at: '2026-10-01T08:00:00.000Z',
+  },
+  {
+    id: 'hol-2026-12-25',
+    date: '2026-12-25',
+    name: 'Hari Raya Natal',
+    type: 'NATIONAL',
+    applies_to_leave: true,
+    applies_to_overtime: true,
+    applies_to_workday: true,
+    description: 'Hari Libur Nasional sesuai SKB 3 Menteri.',
+    created_at: '2026-01-05T08:00:00.000Z',
+    updated_at: '2026-01-05T08:00:00.000Z',
+  },
+  {
+    id: 'hol-2026-12-26',
+    date: '2026-12-26',
+    name: 'Cuti Bersama Natal',
+    type: 'JOINT_LEAVE',
+    applies_to_leave: true,
+    applies_to_overtime: true,
+    applies_to_workday: true,
+    description: 'Cuti bersama resmi pemerintah.',
+    created_at: '2026-01-05T08:00:00.000Z',
+    updated_at: '2026-01-05T08:00:00.000Z',
+  },
+  {
+    id: 'hol-2027-01-01',
+    date: '2027-01-01',
+    name: 'Tahun Baru 2027 Masehi',
+    type: 'NATIONAL',
+    applies_to_leave: true,
+    applies_to_overtime: true,
+    applies_to_workday: true,
+    description: 'Hari Libur Nasional Tahun Baru.',
+    created_at: '2026-11-15T08:00:00.000Z',
+    updated_at: '2026-11-15T08:00:00.000Z',
+  },
+];
+
+const rosterAssignmentsStore: MockRosterRecord[] = [
+  {
+    id: 'ros-001',
+    employee_id: '40000000-0000-4000-8000-000000000003',
+    work_date: '2026-12-23',
+    shift_id: 'shift-pagi-02',
+    consecutive_hours_warning: false,
+    warning_message: null,
+    notes: 'Jadwal operasional pekan ke-4',
+    updated_at: '2026-12-15T08:00:00.000Z',
+  },
+  {
+    id: 'ros-002',
+    employee_id: '40000000-0000-4000-8000-000000000004',
+    work_date: '2026-12-23',
+    shift_id: 'shift-sore-03',
+    consecutive_hours_warning: false,
+    warning_message: null,
+    notes: 'Jadwal operasional pekan ke-4',
+    updated_at: '2026-12-15T08:00:00.000Z',
+  },
+  {
+    id: 'ros-003',
+    employee_id: '40000000-0000-4000-8000-000000000005',
+    work_date: '2026-12-24',
+    shift_id: 'shift-ext-05',
+    consecutive_hours_warning: true,
+    warning_message: 'Durasi shift 14 jam melebihi batas maksimal 12 jam kerja berturut-turut (BL-10-01).',
+    notes: 'Siaga akhir tahun (dikonfirmasi)',
+    updated_at: '2026-12-16T08:00:00.000Z',
+  },
+  {
+    id: 'ros-004',
+    employee_id: '40000000-0000-4000-8000-000000000003',
+    work_date: '2026-12-24',
+    shift_id: 'shift-reg-01',
+    consecutive_hours_warning: false,
+    warning_message: null,
+    notes: null,
+    updated_at: '2026-12-15T08:00:00.000Z',
+  },
+];
+
+const shiftSwapRequestsStore: MockShiftSwapRecord[] = [
+  {
+    id: 'swap-001',
+    requester_employee_id: '40000000-0000-4000-8000-000000000003',
+    requester_roster_id: 'ros-001',
+    target_employee_id: '40000000-0000-4000-8000-000000000004',
+    target_roster_id: 'ros-002',
+    reason: 'Ada keperluan keluarga di pagi hari, sudah sepakat bertukar ke shift siang.',
+    status: 'PENDING',
+    reviewed_by_name: null,
+    reviewed_at: null,
+    review_notes: null,
+    created_at: '2026-12-20T09:15:00.000Z',
+  },
+];
+
+function evaluateConsecutiveHoursWarning(
+  employeeId: string,
+  workDate: string,
+  shift: ShiftDefinitionItem
+): string | null {
+  if (shift.work_hours > shiftPolicyStore.max_consecutive_hours) {
+    return `Durasi shift ${shift.work_hours} jam melebihi batas maksimal ${shiftPolicyStore.max_consecutive_hours} jam kerja berturut-turut (BL-10-01).`;
+  }
+  // Check adjacent previous day overnight -> morning back-to-back
+  const prevDate = shiftIsoDate(workDate, -1);
+  const prevRoster = rosterAssignmentsStore.find(
+    (r) => r.employee_id === employeeId && r.work_date === prevDate
+  );
+  if (prevRoster) {
+    const prevShift = shiftDefinitionsStore.find((s) => s.id === prevRoster.shift_id);
+    if (prevShift && prevShift.is_overnight && !shift.is_overnight) {
+      const combined = Math.round((prevShift.work_hours + shift.work_hours) * 10) / 10;
+      if (combined > shiftPolicyStore.max_consecutive_hours) {
+        return `Kombinasi shift malam sebelumnya (${prevShift.code}) dan shift ini (${shift.code}) mencapai ${combined} jam berturut-turut, melebihi batas ${shiftPolicyStore.max_consecutive_hours} jam (BL-10-01).`;
+      }
+    }
+  }
+  return null;
+}
+
+function hydrateRosterAssignment(rec: MockRosterRecord): RosterAssignmentItem {
+  const emp = employeesStore.find((e) => e.id === rec.employee_id);
+  const dept = departmentsStore.find((d) => d.id === emp?.department_id);
+  const branch = branchesStore.find((b) => b.id === emp?.branch_id);
+  const shift = shiftDefinitionsStore.find((s) => s.id === rec.shift_id);
+  const holiday = holidaysStore.find((h) => h.date === rec.work_date);
+  const periodLocked = lockedPeriodsStore.some((lp) => lp.period === rec.work_date.slice(0, 7));
+  return {
+    id: rec.id,
+    employee_id: rec.employee_id,
+    employee_number: emp?.employee_number ?? '-',
+    employee_name: emp?.full_name ?? 'Unknown Employee',
+    department_id: emp?.department_id ?? '',
+    department_name: dept?.department_name ?? '-',
+    branch_id: emp?.branch_id ?? '',
+    branch_name: branch?.branch_name ?? '-',
+    work_date: rec.work_date,
+    shift_id: rec.shift_id,
+    shift_code: shift?.code ?? '-',
+    shift_name: shift?.name ?? 'Unknown Shift',
+    start_time: shift?.start_time ?? '08:00',
+    end_time: shift?.end_time ?? '17:00',
+    work_hours: shift?.work_hours ?? 8,
+    shift_color: shift?.color ?? '#2563EB',
+    consecutive_hours_warning: rec.consecutive_hours_warning,
+    warning_message: rec.warning_message,
+    is_holiday: Boolean(holiday),
+    holiday_name: holiday?.name ?? null,
+    period_locked: periodLocked,
+    notes: rec.notes,
+    updated_at: rec.updated_at,
+  };
+}
+
+function hydrateShiftSwap(rec: MockShiftSwapRecord): ShiftSwapRequestItem {
+  const reqEmp = employeesStore.find((e) => e.id === rec.requester_employee_id);
+  const reqDept = departmentsStore.find((d) => d.id === reqEmp?.department_id);
+  const tgtEmp = employeesStore.find((e) => e.id === rec.target_employee_id);
+  const reqRoster = rosterAssignmentsStore.find((r) => r.id === rec.requester_roster_id);
+  const tgtRoster = rosterAssignmentsStore.find((r) => r.id === rec.target_roster_id);
+  const reqShift = shiftDefinitionsStore.find((s) => s.id === reqRoster?.shift_id);
+  const tgtShift = shiftDefinitionsStore.find((s) => s.id === tgtRoster?.shift_id);
+  return {
+    id: rec.id,
+    requester_employee_id: rec.requester_employee_id,
+    requester_name: reqEmp?.full_name ?? 'Unknown Employee',
+    requester_number: reqEmp?.employee_number ?? '-',
+    requester_department_name: reqDept?.department_name ?? '-',
+    requester_roster_id: rec.requester_roster_id,
+    requester_date: reqRoster?.work_date ?? '-',
+    requester_shift_code: reqShift?.code ?? '-',
+    requester_shift_name: reqShift?.name ?? '-',
+    target_employee_id: rec.target_employee_id,
+    target_name: tgtEmp?.full_name ?? 'Unknown Employee',
+    target_number: tgtEmp?.employee_number ?? '-',
+    target_roster_id: rec.target_roster_id,
+    target_date: tgtRoster?.work_date ?? '-',
+    target_shift_code: tgtShift?.code ?? '-',
+    target_shift_name: tgtShift?.name ?? '-',
+    reason: rec.reason,
+    status: rec.status,
+    reviewed_by_name: rec.reviewed_by_name,
+    reviewed_at: rec.reviewed_at,
+    review_notes: rec.review_notes,
+    created_at: rec.created_at,
+  };
+}
+
+function hydrateHoliday(rec: MockHolidayRecord): HolidayItem {
+  const periodCode = rec.date.slice(0, 7);
+  const locked = lockedPeriodsStore.find((lp) => lp.period === periodCode);
+  return {
+    ...rec,
+    is_in_locked_period: Boolean(locked),
+    locked_period_code: locked?.period ?? null,
+  };
 }
 
 // In-memory stores & helpers for HR-04 Document Management fallback

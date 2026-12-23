@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { filterNavigationByPermission, SIDEBAR_NAVIGATION } from './navigation';
+import {
+  filterNavigationByPermission,
+  flattenNavigationTargets,
+  resolveActiveNavPath,
+  SIDEBAR_NAVIGATION,
+} from './navigation';
 
 describe('Permission-based sidebar navigation', () => {
-  it('shows only permitted Phase 1 modules for an Employee role and excludes disabled Phase 2+ modules', () => {
+  it('shows only permitted modules for an Employee role (OWN scope) and hides manager/company-only items', () => {
     const employeePerms = new Set([
       'dashboard.read',
       'employee.read',
@@ -21,35 +26,58 @@ describe('Permission-based sidebar navigation', () => {
       () => 'OWN'
     );
 
-    const labels = visible.map((v) => v.label);
-    expect(labels).toEqual(['Dashboard', 'Management']);
+    expect(visible.map((v) => v.label)).toEqual(['Dashboard', 'Time & Workforce', 'Operations']);
 
-    const managementChildren = visible.find((v) => v.label === 'Management')?.children ?? [];
-    expect(managementChildren.map((c) => c.label)).toEqual([
-      'Attendance',
-      'Leave',
-      'Overtime',
+    const timeChildren = visible.find((v) => v.label === 'Time & Workforce')?.children ?? [];
+    const attendanceSub = timeChildren.find((c) => c.label === 'Attendance')?.children ?? [];
+    expect(attendanceSub.map((c) => c.label)).toEqual([
+      'Today Clock In/Out',
+      'My Attendance Recap',
+      'Corrections',
+    ]);
+
+    const shiftSub = timeChildren.find((c) => c.label === 'Shift & Roster')?.children ?? [];
+    expect(shiftSub.map((c) => c.label)).toEqual([
+      'Shift Roster',
+      'Shift Swaps',
+      'Holiday Calendar',
+    ]);
+
+    const opsChildren = visible.find((v) => v.label === 'Operations')?.children ?? [];
+    expect(opsChildren.map((c) => c.label)).toEqual([
       'Reimbursement',
       'Task Management',
       'Career',
     ]);
   });
 
-  it('hides Organization, Management, and Settings when user has zero HR permissions', () => {
+  it('hides all modules when user has zero HR permissions', () => {
     const visible = filterNavigationByPermission(SIDEBAR_NAVIGATION, () => false);
     expect(visible).toEqual([]);
   });
 
-  it('shows full Settings administration links for Super Admin without exposing Phase 2 placeholders', () => {
-    const visible = filterNavigationByPermission(SIDEBAR_NAVIGATION, () => true);
+  it('shows full hierarchical modules for Super Admin (ALL scope) without exposing disabled placeholders', () => {
+    const visible = filterNavigationByPermission(
+      SIDEBAR_NAVIGATION,
+      () => true,
+      () => 'ALL'
+    );
     expect(visible.map((v) => v.label)).toEqual([
       'Dashboard',
       'Organization',
-      'Management',
+      'Core HR',
+      'Time & Workforce',
+      'Operations',
       'Settings',
     ]);
-    const managementChildren = visible.find((v) => v.label === 'Management')?.children ?? [];
-    expect(managementChildren.map((c) => c.label)).toContain('Recruitment');
+
+    const targets = flattenNavigationTargets(visible).map((t) => t.to);
+    expect(targets).toContain('/attendance/company');
+    expect(targets).toContain('/attendance/biometric');
+    expect(targets).toContain('/attendance/period-lock');
+    expect(targets).toContain('/recruitment');
+    expect(targets).not.toContain('/workflow');
+
     const settingsChildren = visible.find((v) => v.label === 'Settings')?.children ?? [];
     expect(settingsChildren.map((c) => c.label)).toEqual([
       'User Management',
@@ -61,5 +89,23 @@ describe('Permission-based sidebar navigation', () => {
       'Retention Policies',
       'Break-Glass Access',
     ]);
+  });
+
+  it('resolves only the most specific active nav path so parent and child never highlight together', () => {
+    const visible = filterNavigationByPermission(
+      SIDEBAR_NAVIGATION,
+      () => true,
+      () => 'ALL'
+    );
+
+    expect(resolveActiveNavPath('/employees/change-requests', visible)).toBe(
+      '/employees/change-requests'
+    );
+    expect(resolveActiveNavPath('/employees/emp-123', visible)).toBe('/employees');
+    expect(resolveActiveNavPath('/attendance/corrections', visible)).toBe(
+      '/attendance/corrections'
+    );
+    expect(resolveActiveNavPath('/attendance', visible)).toBe('/attendance');
+    expect(resolveActiveNavPath('/settings/permissions', visible)).toBe('/settings/permissions');
   });
 });

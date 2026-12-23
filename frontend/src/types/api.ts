@@ -563,18 +563,191 @@ export interface AttendanceRecord {
   employee_name: string;
   department_id: string;
   department_name: string;
+  branch_id?: string;
   branch_name: string;
   position_name: string;
   attendance_date: string;
+  shift_name?: string;
+  shift_start?: string;
+  shift_end?: string;
+  grace_period_minutes?: number;
   clock_in: string | null;
   clock_out: string | null;
+  original_clock_in?: string | null;
+  original_clock_out?: string | null;
   work_hours: number | null;
+  late_minutes?: number;
+  early_leave_minutes?: number;
   status: AttendanceStatus;
   work_mode: WorkMode;
+  source?: AttendanceSource;
+  geofence_status?: GeofenceStatus;
+  geofence_distance_m?: number | null;
+  location_label?: string | null;
+  photo_name?: string | null;
+  has_pending_correction?: boolean;
+  is_period_locked?: boolean;
   notes: string | null;
   updated_by_name: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export type AttendanceSource = 'WEB_PWA' | 'BIOMETRIC' | 'MANUAL';
+export type GeofenceStatus = 'NOT_APPLICABLE' | 'IN_RADIUS' | 'OUT_OF_RADIUS';
+export type GeofenceEnforcementMode = 'REJECT' | 'FLAG';
+export type AttendanceCorrectionStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export interface AttendancePolicyConfig {
+  duplicate_window_minutes: number;
+  default_grace_period_minutes: number;
+  geofence_enabled: boolean;
+  geofence_radius_meters: number;
+  geofence_enforcement: GeofenceEnforcementMode;
+  require_photo_for_wfh_field: boolean;
+  cutoff_day_of_month: number;
+  updated_by: string;
+  updated_at: string;
+}
+
+export interface AttendanceTodayContext {
+  date: string;
+  active_shift: {
+    shift_code: string;
+    shift_name: string;
+    start_time: string;
+    end_time: string;
+    grace_period_minutes: number;
+  };
+  policy: AttendancePolicyConfig;
+  record: AttendanceRecord | null;
+  pending_correction: AttendanceCorrectionItem | null;
+  is_period_locked: boolean;
+  recent_punches: Array<{
+    id: string;
+    type: 'CLOCK_IN' | 'CLOCK_OUT';
+    punched_at: string;
+    source: AttendanceSource;
+    geofence_status: GeofenceStatus;
+    distance_m: number | null;
+    status: 'ACCEPTED' | 'REJECTED_DUPLICATE' | 'REJECTED_GEOFENCE';
+    message: string;
+  }>;
+}
+
+export interface AttendanceRecapRow {
+  employee_id: string;
+  employee_number: string;
+  employee_name: string;
+  department_id: string;
+  department_name: string;
+  branch_name: string;
+  position_name: string;
+  present_days: number;
+  late_days: number;
+  early_leave_days: number;
+  leave_days: number;
+  absent_days: number;
+  total_late_minutes: number;
+  total_early_leave_minutes: number;
+  total_work_hours: number;
+  out_of_geofence_count: number;
+  pending_corrections: number;
+}
+
+export interface AttendanceCorrectionItem {
+  id: string;
+  employee_id: string;
+  employee_number: string;
+  employee_name: string;
+  department_id: string;
+  department_name: string;
+  attendance_date: string;
+  original_clock_in: string | null;
+  original_clock_out: string | null;
+  requested_clock_in: string | null;
+  requested_clock_out: string | null;
+  effective_clock_in: string | null;
+  effective_clock_out: string | null;
+  work_mode: WorkMode;
+  reason: string;
+  attachment_name: string | null;
+  status: AttendanceCorrectionStatus;
+  is_locked_period_adjustment: boolean;
+  adjustment_target_period: string | null;
+  reviewed_by_name: string | null;
+  reviewed_at: string | null;
+  review_notes: string | null;
+  created_at: string;
+}
+
+export type BiometricAdapterType = 'ZKTECO' | 'FINGERSPOT' | 'GENERIC_WEBHOOK';
+
+export interface BiometricDeviceItem {
+  id: string;
+  device_code: string;
+  device_name: string;
+  branch_id: string;
+  branch_name: string;
+  adapter_type: BiometricAdapterType;
+  endpoint_address: string;
+  is_active: boolean;
+  last_synced_at: string | null;
+  mapped_employee_count: number;
+}
+
+export interface BiometricMappingItem {
+  id: string;
+  device_id: string;
+  device_code: string;
+  device_name: string;
+  device_user_id: string;
+  employee_id: string;
+  employee_number: string;
+  employee_name: string;
+  department_name: string;
+  created_at: string;
+}
+
+export interface BiometricSyncLogItem {
+  id: string;
+  device_code: string;
+  device_user_id: string;
+  employee_name: string | null;
+  punched_at: string;
+  punch_type: 'IN' | 'OUT';
+  result: 'ACCEPTED' | 'REJECTED_DUPLICATE' | 'UNMAPPED_USER';
+  message: string;
+}
+
+export type AttendancePeriodStatus = 'OPEN' | 'LOCKED';
+
+export interface AttendancePeriodItem {
+  period: string;
+  label: string;
+  cutoff_date: string;
+  status: AttendancePeriodStatus;
+  employee_count: number;
+  pending_correction_count: number;
+  locked_at: string | null;
+  locked_by: string | null;
+  payroll_dispatched_at: string | null;
+  payroll_batch_ref: string | null;
+}
+
+export interface PayrollAttendanceSnapshotItem {
+  employee_id: string;
+  employee_number: string;
+  employee_name: string;
+  department_name: string;
+  present_days: number;
+  late_days: number;
+  late_minutes: number;
+  early_leave_days: number;
+  absent_days: number;
+  leave_days: number;
+  total_work_hours: number;
+  prior_period_adjustments: number;
 }
 
 export interface AttendanceSummary {
@@ -1247,4 +1420,120 @@ export interface ExpiringDocumentsSummary {
   within_60_days: number;
   within_90_days: number;
   items: ManagedDocumentItem[];
+}
+
+// HR-10: Shift & Roster (HRS-101 / Parent HRS-18)
+export interface ShiftDefinitionItem {
+  id: string;
+  code: string;
+  name: string;
+  start_time: string;
+  end_time: string;
+  break_minutes: number;
+  work_hours: number;
+  is_overnight: boolean;
+  grace_period_minutes: number;
+  color: string;
+  is_active: boolean;
+  description: string | null;
+  updated_at: string;
+}
+
+export interface ShiftPolicyConfig {
+  max_consecutive_hours: number;
+  max_consecutive_days: number;
+  min_rest_hours_between_shifts: number;
+  updated_by: string;
+  updated_at: string;
+}
+
+export interface RosterAssignmentItem {
+  id: string;
+  employee_id: string;
+  employee_number: string;
+  employee_name: string;
+  department_id: string;
+  department_name: string;
+  branch_id: string;
+  branch_name: string;
+  work_date: string;
+  shift_id: string;
+  shift_code: string;
+  shift_name: string;
+  start_time: string;
+  end_time: string;
+  work_hours: number;
+  shift_color: string;
+  consecutive_hours_warning: boolean;
+  warning_message: string | null;
+  is_holiday: boolean;
+  holiday_name: string | null;
+  period_locked: boolean;
+  notes: string | null;
+  updated_at: string;
+}
+
+export type ShiftSwapStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export interface ShiftSwapRequestItem {
+  id: string;
+  requester_employee_id: string;
+  requester_name: string;
+  requester_number: string;
+  requester_department_name: string;
+  requester_roster_id: string;
+  requester_date: string;
+  requester_shift_code: string;
+  requester_shift_name: string;
+  target_employee_id: string;
+  target_name: string;
+  target_number: string;
+  target_roster_id: string;
+  target_date: string;
+  target_shift_code: string;
+  target_shift_name: string;
+  reason: string;
+  status: ShiftSwapStatus;
+  reviewed_by_name: string | null;
+  reviewed_at: string | null;
+  review_notes: string | null;
+  created_at: string;
+}
+
+export type HolidayType = 'NATIONAL' | 'JOINT_LEAVE' | 'COMPANY';
+
+export interface HolidayItem {
+  id: string;
+  date: string;
+  name: string;
+  type: HolidayType;
+  applies_to_leave: boolean;
+  applies_to_overtime: boolean;
+  applies_to_workday: boolean;
+  description: string | null;
+  is_in_locked_period: boolean;
+  locked_period_code: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type WorkdayPattern = 'FIVE_DAY' | 'SIX_DAY' | 'CUSTOM';
+
+export interface WorkdayRuleConfig {
+  pattern: WorkdayPattern;
+  working_days: number[];
+  standard_hours_per_day: number;
+  holiday_overtime_multiplier: number;
+  exclude_holidays_from_leave: boolean;
+  updated_by: string;
+  updated_at: string;
+}
+
+export interface LockedPeriodItem {
+  period: string;
+  label: string;
+  locked_at: string;
+  locked_by: string;
+  snapshot_holiday_count: number;
+  snapshot_workdays: number;
 }

@@ -1,7 +1,14 @@
-import { NavLink, useLocation } from 'react-router-dom';
-import { Sparkles, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { ChevronDown, Sparkles, X } from 'lucide-react';
 import { useAuth } from '@/app/auth-context';
-import { filterNavigationByPermission, SIDEBAR_NAVIGATION } from './navigation';
+import {
+  filterNavigationByPermission,
+  resolveActiveNavPath,
+  SIDEBAR_NAVIGATION,
+  type NavChildItemConfig,
+  type NavItemConfig,
+} from './navigation';
 import { cn } from '@/lib/utils';
 
 interface SidebarProps {
@@ -9,14 +16,111 @@ interface SidebarProps {
   onCloseMobile: () => void;
 }
 
+function getGroupKey(sectionLabel: string, childLabel?: string): string {
+  return childLabel ? `${sectionLabel}::${childLabel}` : sectionLabel;
+}
+
+function collectActiveGroupKeys(items: NavItemConfig[], activePath: string | null): string[] {
+  if (!activePath) return [];
+  const keys: string[] = [];
+  for (const item of items) {
+    if (!item.children) continue;
+    let sectionHasActive = false;
+    for (const child of item.children) {
+      if (child.children) {
+        if (child.children.some((sub) => sub.to === activePath)) {
+          keys.push(getGroupKey(item.label, child.label));
+          sectionHasActive = true;
+        }
+      } else if (child.to === activePath) {
+        sectionHasActive = true;
+      }
+    }
+    if (sectionHasActive && item.collapsible) {
+      keys.push(getGroupKey(item.label));
+    }
+  }
+  return keys;
+}
+
 export function Sidebar({ openMobile, onCloseMobile }: SidebarProps) {
   const { hasPermission, permissionScope } = useAuth();
   const location = useLocation();
-  const navItems = filterNavigationByPermission(SIDEBAR_NAVIGATION, hasPermission, permissionScope);
+
+  const navItems = useMemo(
+    () => filterNavigationByPermission(SIDEBAR_NAVIGATION, hasPermission, permissionScope),
+    [hasPermission, permissionScope]
+  );
+
+  const activePath = useMemo(
+    () => resolveActiveNavPath(location.pathname, navItems),
+    [location.pathname, navItems]
+  );
+
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(() => {
+    const initial: Record<string, boolean> = {};
+    for (const key of collectActiveGroupKeys(navItems, activePath)) {
+      initial[key] = true;
+    }
+    return initial;
+  });
+
+  useEffect(() => {
+    const activeKeys = collectActiveGroupKeys(navItems, activePath);
+    if (activeKeys.length === 0) return;
+    setExpandedGroups((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const key of activeKeys) {
+        if (!next[key]) {
+          next[key] = true;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [navItems, activePath]);
+
+  const toggleGroup = (key: string) => {
+    setExpandedGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const renderLeafLink = (
+    to: string,
+    label: string,
+    Icon: NavChildItemConfig['icon'],
+    nested = false
+  ) => {
+    const isActive = activePath === to;
+    return (
+      <Link
+        key={to}
+        to={to}
+        onClick={onCloseMobile}
+        aria-current={isActive ? 'page' : undefined}
+        className={cn(
+          'group flex items-center gap-2.5 rounded-lg transition-all',
+          nested ? 'py-1.5 pl-3 pr-2.5 text-[13px]' : 'px-3 py-2 text-sm',
+          isActive
+            ? 'bg-blue-600 font-semibold text-white shadow-xs'
+            : 'font-medium text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
+        )}
+      >
+        <Icon
+          className={cn(
+            'shrink-0 transition-colors',
+            nested ? 'h-3.5 w-3.5' : 'h-4 w-4',
+            isActive ? 'text-white' : 'text-slate-400 group-hover:text-slate-600'
+          )}
+        />
+        <span className="truncate">{label}</span>
+      </Link>
+    );
+  };
 
   const navContent = (
     <div className="flex h-full flex-col bg-white text-slate-700">
-      <div className="flex h-16 items-center justify-between border-b border-slate-100 px-5">
+      <div className="flex h-16 shrink-0 items-center justify-between border-b border-slate-100 px-5">
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-sm shadow-indigo-500/30">
             <Sparkles className="h-4 w-4" />
@@ -38,90 +142,121 @@ export function Sidebar({ openMobile, onCloseMobile }: SidebarProps) {
         </button>
       </div>
 
-      <nav aria-label="Main navigation" className="flex-1 space-y-6 overflow-y-auto px-3.5 py-5">
+      <nav aria-label="Main navigation" className="flex-1 space-y-4 overflow-y-auto px-3 py-4">
         {navItems.map((item) => {
+          if (item.children && item.collapsible) {
+            const SectionIcon = item.icon;
+            const sectionKey = getGroupKey(item.label);
+            const isOpen = Boolean(expandedGroups[sectionKey]);
+            const hasActiveChild = item.children.some((c) => c.to === activePath);
+
+            return (
+              <div key={item.label} className="space-y-0.5">
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(sectionKey)}
+                  aria-expanded={isOpen}
+                  className={cn(
+                    'group flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+                    hasActiveChild && !isOpen
+                      ? 'bg-blue-50/80 font-semibold text-blue-700'
+                      : 'text-slate-700 hover:bg-slate-100/80 hover:text-slate-900'
+                  )}
+                >
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <SectionIcon
+                      className={cn(
+                        'h-4 w-4 shrink-0',
+                        hasActiveChild
+                          ? 'text-blue-600'
+                          : 'text-slate-400 group-hover:text-slate-600'
+                      )}
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  <ChevronDown
+                    className={cn(
+                      'h-4 w-4 shrink-0 text-slate-400 transition-transform duration-200',
+                      isOpen ? 'rotate-180 text-slate-600' : ''
+                    )}
+                  />
+                </button>
+                {isOpen ? (
+                  <div className="ml-4 space-y-0.5 border-l border-slate-200/80 pl-2.5 pt-0.5">
+                    {item.children.map((child) =>
+                      child.to ? renderLeafLink(child.to, child.label, child.icon, true) : null
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            );
+          }
+
           if (item.children) {
             return (
-              <div key={item.label} className="space-y-1">
+              <div key={item.label} className="space-y-1 pt-1">
                 <p className="px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                   {item.label}
                 </p>
                 <div className="space-y-0.5">
                   {item.children.map((child) => {
-                    const ChildIcon = child.icon;
-                    return (
-                      <NavLink
-                        key={child.to}
-                        to={child.to}
-                        onClick={onCloseMobile}
-                        className={({ isActive }) => {
-                          const active =
-                            isActive ||
-                            (child.to === '/settings/roles' &&
-                              location.pathname.startsWith('/settings/permissions'));
-                          return cn(
-                            'group flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-all',
-                            active
-                              ? 'bg-blue-600 font-semibold text-white'
-                              : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
-                          );
-                        }}
-                      >
-                        {({ isActive }) => {
-                          const active =
-                            isActive ||
-                            (child.to === '/settings/roles' &&
-                              location.pathname.startsWith('/settings/permissions'));
-                          return (
-                            <>
+                    if (child.children) {
+                      const ChildIcon = child.icon;
+                      const groupKey = getGroupKey(item.label, child.label);
+                      const isOpen = Boolean(expandedGroups[groupKey]);
+                      const hasActiveSub = child.children.some((sub) => sub.to === activePath);
+
+                      return (
+                        <div key={child.label} className="space-y-0.5">
+                          <button
+                            type="button"
+                            onClick={() => toggleGroup(groupKey)}
+                            aria-expanded={isOpen}
+                            className={cn(
+                              'group flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+                              hasActiveSub && !isOpen
+                                ? 'bg-blue-50/80 font-semibold text-blue-700'
+                                : 'text-slate-700 hover:bg-slate-100/80 hover:text-slate-900'
+                            )}
+                          >
+                            <span className="flex min-w-0 items-center gap-2.5">
                               <ChildIcon
                                 className={cn(
-                                  'h-4 w-4 shrink-0 transition-colors',
-                                  active
-                                    ? 'text-white'
+                                  'h-4 w-4 shrink-0',
+                                  hasActiveSub
+                                    ? 'text-blue-600'
                                     : 'text-slate-400 group-hover:text-slate-600'
                                 )}
                               />
-                              <span>{child.label}</span>
-                            </>
-                          );
-                        }}
-                      </NavLink>
-                    );
+                              <span className="truncate">{child.label}</span>
+                            </span>
+                            <ChevronDown
+                              className={cn(
+                                'h-4 w-4 shrink-0 text-slate-400 transition-transform duration-200',
+                                isOpen ? 'rotate-180 text-slate-600' : ''
+                              )}
+                            />
+                          </button>
+                          {isOpen ? (
+                            <div className="ml-4 space-y-0.5 border-l border-slate-200/80 pl-2.5 pt-0.5">
+                              {child.children.map((sub) =>
+                                renderLeafLink(sub.to, sub.label, sub.icon, true)
+                              )}
+                            </div>
+                          ) : null}
+                        </div>
+                      );
+                    }
+
+                    if (!child.to) return null;
+                    return renderLeafLink(child.to, child.label, child.icon);
                   })}
                 </div>
               </div>
             );
           }
 
-          const Icon = item.icon;
-          return (
-            <NavLink
-              key={item.to}
-              to={item.to ?? '/dashboard'}
-              onClick={onCloseMobile}
-              className={({ isActive }) =>
-                cn(
-                  'group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all',
-                  isActive
-                    ? 'bg-blue-600 font-semibold text-white'
-                    : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
-                )
-              }
-            >
-              {({ isActive }) => (
-                <>
-                  <Icon
-                    className={cn(
-                      'h-4 w-4 shrink-0 transition-colors',
-                      isActive ? 'text-white' : 'text-slate-400 group-hover:text-slate-600'
-                    )}
-                  />
-                  <span>{item.label}</span>
-                </>
-              )}
-            </NavLink>
-          );
+          return renderLeafLink(item.to ?? '/dashboard', item.label, item.icon);
         })}
       </nav>
     </div>
