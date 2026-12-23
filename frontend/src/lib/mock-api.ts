@@ -20,9 +20,17 @@ import type {
   CareerMovementStatus,
   CareerMovementType,
   CareerOverview,
+  ContractCategory,
+  ContractLifecycleStatus,
+  ContractPolicyRule,
+  ContractPolicyVersion,
+  ContractReminderConfig,
   DashboardOverview,
   DataScope,
   DataSubjectRequestItem,
+  DecisionLetterFormatConfig,
+  DecisionLetterItem,
+  DecisionLetterType,
   DepartmentItem,
   DivisionItem,
   DsarRequestType,
@@ -41,8 +49,13 @@ import type {
   EmployeeImportRowValidation,
   EmployeeImportValidationResult,
   EmployeeListItem,
+  EmploymentContractRecord,
   EmploymentStatus,
+  EmploymentTransactionItem,
+  EmploymentTransactionType,
   EmploymentType,
+  ExpiringContractsSummary,
+  RegulatoryParameter,
   Gender,
   JobLevelItem,
   JobPostingItem,
@@ -7478,8 +7491,1089 @@ export async function handleMockRequest<T>(
     return { success: true, data: rec as T };
   }
 
+  // =========================================================================
+  // HR-03 Employment Management (HRS-86 / HRS-6)
+  // TODO: hapus fallback setelah HRS-74 selesai
+  // =========================================================================
+  if (pathname === '/employment/policies' && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'employee.read');
+    return { success: true, data: contractPoliciesStore as T };
+  }
+
+  if (pathname === '/employment/policies' && m === 'POST') {
+    const authed = requireAuth();
+    if (!hasPerm(authed, 'organization.update') && !hasPerm(authed, 'role.update')) {
+      throw new ApiError(403, 'FORBIDDEN', 'Hanya Company Admin yang dapat mengubah parameter aturan kontrak');
+    }
+    const p = body as {
+      version?: string;
+      effective_date?: string;
+      rules: ContractPolicyRule[];
+      regulatory_parameters: RegulatoryParameter[];
+    };
+    const nextVersion = p.version?.trim() || `v2026.${contractPoliciesStore.length + 1}`;
+    contractPoliciesStore.forEach((item) => {
+      item.is_active = false;
+    });
+    const created: ContractPolicyVersion = {
+      id: `pol-${Date.now()}`,
+      version: nextVersion,
+      effective_date: p.effective_date || todayIso(),
+      is_active: true,
+      updated_by: authed.full_name,
+      updated_at: nowIso(),
+      rules: p.rules,
+      regulatory_parameters: p.regulatory_parameters.map((param) => ({
+        ...param,
+        updated_at: nowIso(),
+      })),
+    };
+    contractPoliciesStore.unshift(created);
+    pushAudit(authed, 'UPDATE_CONTRACT_POLICY', 'employment', 'contract_policy', created.id, null, created);
+    return { success: true, data: created as T };
+  }
+
+  if (pathname === '/employment/contracts/expiring' && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'employee.read');
+    const maxDays = Number(sp.get('max_days') || '90');
+    const refreshed = refreshEmploymentContractMetrics(employmentContractsStore);
+    const items = refreshed
+      .filter(
+        (c) =>
+          (c.status === 'ACTIVE' || c.status === 'EXPIRING') &&
+          c.days_until_expiry !== null &&
+          c.days_until_expiry >= 0 &&
+          c.days_until_expiry <= maxDays
+      )
+      .sort((a, b) => (a.days_until_expiry ?? 999) - (b.days_until_expiry ?? 999));
+
+    const summary: ExpiringContractsSummary = {
+      total_expiring: items.length,
+      critical_14d: items.filter((c) => (c.days_until_expiry ?? 999) <= 14).length,
+      soon_30d: items.filter((c) => (c.days_until_expiry ?? 999) > 14 && (c.days_until_expiry ?? 999) <= 30).length,
+      upcoming_60d: items.filter((c) => (c.days_until_expiry ?? 999) > 30 && (c.days_until_expiry ?? 999) <= 60).length,
+      upcoming_90d: items.filter((c) => (c.days_until_expiry ?? 999) > 60 && (c.days_until_expiry ?? 999) <= 90).length,
+      items,
+    };
+    return { success: true, data: summary as T };
+  }
+
+  if (pathname === '/employment/contracts' && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'employee.read');
+    let rows = refreshEmploymentContractMetrics(employmentContractsStore);
+    const q = (sp.get('search') ?? '').toLowerCase().trim();
+    const contractType = sp.get('contract_type') ?? '';
+    const status = sp.get('status') ?? '';
+    if (q) {
+      rows = rows.filter(
+        (r) =>
+          r.employee_name.toLowerCase().includes(q) ||
+          r.employee_number.toLowerCase().includes(q) ||
+          r.contract_number.toLowerCase().includes(q) ||
+          r.department_name.toLowerCase().includes(q)
+      );
+    }
+    if (contractType) rows = rows.filter((r) => r.contract_type === contractType);
+    if (status) rows = rows.filter((r) => r.status === status);
+    const paged = paginate(rows, sp);
+    return { success: true, data: paged.data as T, meta: paged.meta };
+  }
+
+  const singleContractMatch = pathname.match(/^\/employment\/contracts\/([^/]+)$/);
+  if (singleContractMatch && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'employee.read');
+    const rec = refreshEmploymentContractMetrics(employmentContractsStore).find(
+      (c) => c.id === singleContractMatch[1]
+    );
+    if (!rec) throw new ApiError(404, 'NOT_FOUND', 'Employment contract not found');
+    return { success: true, data: rec as T };
+  }
+
+  const remindContractMatch = pathname.match(/^\/employment\/contracts\/([^/]+)\/remind$/);
+  if (remindContractMatch && m === 'POST') {
+    const authed = requireAuth();
+    if (!hasPerm(authed, 'employee.update') && !hasPerm(authed, 'employee.create')) {
+      throw new ApiError(403, 'FORBIDDEN', 'Tidak memiliki izin mengirim pengingat kontrak');
+    }
+    const rec = employmentContractsStore.find((c) => c.id === remindContractMatch[1]);
+    if (!rec) throw new ApiError(404, 'NOT_FOUND', 'Employment contract not found');
+    const p = body as { days_tier?: number };
+    rec.reminder_tier_sent = p.days_tier ?? rec.days_until_expiry ?? 30;
+    rec.updated_at = nowIso();
+    pushAudit(authed, 'SEND_CONTRACT_REMINDER', 'employment', 'contract', rec.id, null, {
+      contract_number: rec.contract_number,
+      days_tier: rec.reminder_tier_sent,
+    });
+    return { success: true, data: rec as T };
+  }
+
+  if (pathname === '/employment/contracts' && m === 'POST') {
+    const authed = requireAuth();
+    if (!hasPerm(authed, 'employee.create') && !hasPerm(authed, 'employee.update')) {
+      throw new ApiError(403, 'FORBIDDEN', 'Tidak memiliki izin membuat kontrak kerja');
+    }
+    const p = body as {
+      employee_id: string;
+      contract_type: ContractCategory;
+      start_date: string;
+      end_date?: string | null;
+      probation_end_date?: string | null;
+      notes?: string;
+      acknowledge_warnings?: boolean;
+    };
+    const emp = employeesStore.find((e) => e.id === p.employee_id);
+    if (!emp) throw new ApiError(404, 'NOT_FOUND', 'Employee not found');
+
+    const overlap = findOverlappingContract(p.employee_id, p.start_date, p.end_date ?? null);
+    if (overlap) {
+      throw new ApiError(
+        409,
+        'OVERLAPPING_CONTRACT',
+        `Kontrak aktif tumpang tindih dengan ${overlap.contract_number} (${overlap.start_date} s/d ${overlap.end_date ?? 'Tidak terbatas'}).`,
+        { existing_contract: overlap }
+      );
+    }
+
+    const activePolicy = contractPoliciesStore.find((pol) => pol.is_active) ?? contractPoliciesStore[0];
+    const evaluation = evaluateContractPolicy(activePolicy, {
+      contract_type: p.contract_type,
+      start_date: p.start_date,
+      end_date: p.end_date ?? null,
+      probation_end_date: p.probation_end_date ?? null,
+      extension_sequence: 0,
+    });
+    if (evaluation.blocked.length > 0) {
+      throw new ApiError(422, 'CONTRACT_POLICY_BLOCKED', evaluation.blocked.join(' '), {
+        violations: evaluation.blocked,
+      });
+    }
+    if (evaluation.warnings.length > 0 && !p.acknowledge_warnings) {
+      throw new ApiError(422, 'CONTRACT_POLICY_WARNING', evaluation.warnings.join(' '), {
+        warnings: evaluation.warnings,
+      });
+    }
+
+    const created = buildContractRecord(emp, {
+      contract_type: p.contract_type,
+      start_date: p.start_date,
+      end_date: p.end_date ?? null,
+      probation_end_date: p.probation_end_date ?? null,
+      extension_sequence: 0,
+      parent_contract_id: null,
+      policy_version: activePolicy?.version ?? 'v2026.2',
+      policy_warnings: evaluation.warnings,
+      notes: p.notes ?? null,
+    });
+    employmentContractsStore.unshift(created);
+    pushAudit(authed, 'CREATE_EMPLOYMENT_CONTRACT', 'employment', 'contract', created.id, null, created);
+    return { success: true, data: created as T };
+  }
+
+  const renewContractMatch = pathname.match(/^\/employment\/contracts\/([^/]+)\/renew$/);
+  if (renewContractMatch && m === 'POST') {
+    const authed = requireAuth();
+    if (!hasPerm(authed, 'employee.create') && !hasPerm(authed, 'employee.update')) {
+      throw new ApiError(403, 'FORBIDDEN', 'Tidak memiliki izin memperpanjang kontrak');
+    }
+    const prevContract = employmentContractsStore.find((c) => c.id === renewContractMatch[1]);
+    if (!prevContract) throw new ApiError(404, 'NOT_FOUND', 'Source contract not found');
+    const emp = employeesStore.find((e) => e.id === prevContract.employee_id);
+    if (!emp) throw new ApiError(404, 'NOT_FOUND', 'Employee not found');
+
+    const p = body as {
+      contract_type: ContractCategory;
+      start_date: string;
+      end_date?: string | null;
+      probation_end_date?: string | null;
+      notes?: string;
+      acknowledge_warnings?: boolean;
+    };
+
+    const overlap = findOverlappingContract(
+      prevContract.employee_id,
+      p.start_date,
+      p.end_date ?? null,
+      prevContract.id
+    );
+    if (overlap) {
+      throw new ApiError(
+        409,
+        'OVERLAPPING_CONTRACT',
+        `Tanggal perpanjangan tumpang tindih dengan kontrak aktif ${overlap.contract_number}.`,
+        { existing_contract: overlap }
+      );
+    }
+
+    const nextSeq = prevContract.extension_sequence + 1;
+    const activePolicy = contractPoliciesStore.find((pol) => pol.is_active) ?? contractPoliciesStore[0];
+    const evaluation = evaluateContractPolicy(activePolicy, {
+      contract_type: p.contract_type,
+      start_date: p.start_date,
+      end_date: p.end_date ?? null,
+      probation_end_date: p.probation_end_date ?? null,
+      extension_sequence: nextSeq,
+    });
+    if (evaluation.blocked.length > 0) {
+      throw new ApiError(422, 'CONTRACT_POLICY_BLOCKED', evaluation.blocked.join(' '), {
+        violations: evaluation.blocked,
+      });
+    }
+    if (evaluation.warnings.length > 0 && !p.acknowledge_warnings) {
+      throw new ApiError(422, 'CONTRACT_POLICY_WARNING', evaluation.warnings.join(' '), {
+        warnings: evaluation.warnings,
+      });
+    }
+
+    // Close previous contract at start_date - 1 day (BL-03-02)
+    prevContract.end_date = shiftIsoDate(p.start_date, -1);
+    prevContract.status = 'CLOSED';
+    prevContract.updated_at = nowIso();
+
+    const renewed = buildContractRecord(emp, {
+      contract_type: p.contract_type,
+      start_date: p.start_date,
+      end_date: p.end_date ?? null,
+      probation_end_date: p.probation_end_date ?? null,
+      extension_sequence: nextSeq,
+      parent_contract_id: prevContract.id,
+      policy_version: activePolicy?.version ?? 'v2026.2',
+      policy_warnings: evaluation.warnings,
+      notes: p.notes ?? null,
+    });
+    employmentContractsStore.unshift(renewed);
+    pushAudit(authed, 'RENEW_EMPLOYMENT_CONTRACT', 'employment', 'contract', renewed.id, prevContract, renewed);
+    return { success: true, data: renewed as T };
+  }
+
+  if (pathname === '/employment/reminder-config' && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'employee.read');
+    return { success: true, data: contractReminderConfigStore as T };
+  }
+
+  if (pathname === '/employment/reminder-config' && m === 'PUT') {
+    const authed = requireAuth();
+    if (!hasPerm(authed, 'organization.update') && !hasPerm(authed, 'role.update')) {
+      throw new ApiError(403, 'FORBIDDEN', 'Hanya Company Admin yang dapat mengubah jadwal pengingat T-N');
+    }
+    const p = body as Pick<ContractReminderConfig, 'tiers'>;
+    contractReminderConfigStore.tiers = p.tiers.sort((a, b) => b.days_before - a.days_before);
+    contractReminderConfigStore.updated_at = nowIso();
+    contractReminderConfigStore.updated_by = authed.full_name;
+    pushAudit(authed, 'UPDATE_REMINDER_CONFIG', 'employment', 'reminder_config', 'default', null, contractReminderConfigStore);
+    return { success: true, data: contractReminderConfigStore as T };
+  }
+
+  if (pathname === '/employment/transactions' && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'employee.read');
+    let rows = [...employmentTransactionsStore];
+    const q = (sp.get('search') ?? '').toLowerCase().trim();
+    const txType = sp.get('transaction_type') ?? '';
+    const status = sp.get('status') ?? '';
+    if (q) {
+      rows = rows.filter(
+        (r) =>
+          r.employee_name.toLowerCase().includes(q) ||
+          r.employee_number.toLowerCase().includes(q) ||
+          r.transaction_code.toLowerCase().includes(q)
+      );
+    }
+    if (txType) rows = rows.filter((r) => r.transaction_type === txType);
+    if (status) rows = rows.filter((r) => r.status === status);
+    const paged = paginate(rows, sp);
+    return { success: true, data: paged.data as T, meta: paged.meta };
+  }
+
+  if (pathname === '/employment/transactions' && m === 'POST') {
+    const authed = requireAuth();
+    if (!hasPerm(authed, 'employee.update') && !hasPerm(authed, 'employee.status')) {
+      throw new ApiError(403, 'FORBIDDEN', 'Tidak memiliki izin mengajukan transaksi kepegawaian');
+    }
+    const p = body as {
+      employee_id: string;
+      transaction_type: EmploymentTransactionType;
+      effective_date: string;
+      new_branch_id: string;
+      new_department_id: string;
+      new_position_id: string;
+      new_job_level_id: string;
+      new_employment_status: EmploymentStatus;
+      reason: string;
+    };
+    const emp = employeesStore.find((e) => e.id === p.employee_id);
+    if (!emp) throw new ApiError(404, 'NOT_FOUND', 'Employee not found');
+    const branch = branchesStore.find((b) => b.id === p.new_branch_id);
+    const dept = departmentsStore.find((d) => d.id === p.new_department_id);
+    const pos = positionsStore.find((po) => po.id === p.new_position_id);
+    const level = jobLevelsStore.find((l) => l.id === p.new_job_level_id);
+
+    const created: EmploymentTransactionItem = {
+      id: `tx-${Date.now()}`,
+      transaction_code: `TRX-EMP-${String(employmentTransactionsStore.length + 1).padStart(4, '0')}`,
+      employee_id: emp.id,
+      employee_number: emp.employee_number,
+      employee_name: emp.full_name,
+      transaction_type: p.transaction_type,
+      effective_date: p.effective_date,
+      previous_employment_end_date: shiftIsoDate(p.effective_date, -1),
+      previous_branch_name: resolveBranchName(emp.branch_id),
+      previous_department_name: resolveDepartmentName(emp.department_id),
+      previous_position_name: resolvePositionName(emp.position_id),
+      previous_job_level_name: resolveJobLevelName(emp.job_level_id),
+      previous_employment_status: emp.employment_status,
+      new_branch_id: p.new_branch_id,
+      new_branch_name: branch?.branch_name ?? resolveBranchName(emp.branch_id),
+      new_department_id: p.new_department_id,
+      new_department_name: dept?.department_name ?? resolveDepartmentName(emp.department_id),
+      new_position_id: p.new_position_id,
+      new_position_name: pos?.position_name ?? resolvePositionName(emp.position_id),
+      new_job_level_id: p.new_job_level_id,
+      new_job_level_name: level?.level_name ?? resolveJobLevelName(emp.job_level_id),
+      new_employment_status: p.new_employment_status,
+      reason: p.reason,
+      status: 'PENDING',
+      submitted_by: authed.full_name,
+      submitted_at: nowIso(),
+      reviewed_by: null,
+      reviewed_at: null,
+      decision_notes: null,
+      generated_sk_number: null,
+    };
+    employmentTransactionsStore.unshift(created);
+    pushAudit(authed, 'CREATE_EMPLOYMENT_TRANSACTION', 'employment', 'transaction', created.id, null, created);
+    return { success: true, data: created as T };
+  }
+
+  const txDecisionMatch = pathname.match(/^\/employment\/transactions\/([^/]+)\/decision$/);
+  if (txDecisionMatch && m === 'PATCH') {
+    const authed = requireAuth();
+    if (!hasPerm(authed, 'employee.update') && !hasPerm(authed, 'employee.status')) {
+      throw new ApiError(403, 'FORBIDDEN', 'Tidak memiliki izin memproses persetujuan transaksi');
+    }
+    const tx = employmentTransactionsStore.find((t) => t.id === txDecisionMatch[1]);
+    if (!tx) throw new ApiError(404, 'NOT_FOUND', 'Employment transaction not found');
+    const p = body as { decision: 'APPROVED' | 'REJECTED'; decision_notes?: string };
+    const prev = { ...tx };
+    tx.status = p.decision;
+    tx.reviewed_by = authed.full_name;
+    tx.reviewed_at = nowIso();
+    tx.decision_notes = p.decision_notes?.trim() || null;
+
+    if (p.decision === 'APPROVED') {
+      // BL-03-02: close existing active employment record at effective_date - 1 day and create new record
+      const activeExisting = employmentContractsStore.find(
+        (c) => c.employee_id === tx.employee_id && (c.status === 'ACTIVE' || c.status === 'EXPIRING')
+      );
+      if (activeExisting) {
+        activeExisting.end_date = shiftIsoDate(tx.effective_date, -1);
+        activeExisting.status = 'CLOSED';
+        activeExisting.updated_at = nowIso();
+      }
+      const emp = employeesStore.find((e) => e.id === tx.employee_id);
+      if (emp) {
+        emp.branch_id = tx.new_branch_id;
+        emp.department_id = tx.new_department_id;
+        emp.position_id = tx.new_position_id;
+        emp.job_level_id = tx.new_job_level_id;
+        emp.employment_status = tx.new_employment_status;
+
+        const newRecord = buildContractRecord(emp, {
+          contract_type: emp.employment_type === 'PERMANENT' ? 'PKWTT' : 'PKWT',
+          start_date: tx.effective_date,
+          end_date: emp.employment_type === 'PERMANENT' ? null : shiftIsoDate(tx.effective_date, 365),
+          probation_end_date: null,
+          extension_sequence: activeExisting ? activeExisting.extension_sequence : 0,
+          parent_contract_id: activeExisting?.id ?? null,
+          policy_version: contractPoliciesStore[0]?.version ?? 'v2026.1',
+          policy_warnings: [],
+          notes: `Dibuat otomatis dari transaksi ${tx.transaction_code} (${tx.transaction_type})`,
+        });
+        employmentContractsStore.unshift(newRecord);
+      }
+
+      // BL-03-05: auto-generate immutable SK number
+      const skNumber = generateNextSkNumber(tx.transaction_type, tx.effective_date);
+      tx.generated_sk_number = skNumber;
+      const skRecord: DecisionLetterItem = {
+        id: `sk-${Date.now()}`,
+        sk_number: skNumber,
+        letter_type: tx.transaction_type,
+        title: `Surat Keputusan ${tx.transaction_type.replace(/_/g, ' ')} — ${tx.employee_name}`,
+        employee_id: tx.employee_id,
+        employee_number: tx.employee_number,
+        employee_name: tx.employee_name,
+        department_name: tx.new_department_name,
+        position_name: tx.new_position_name,
+        source_reference: tx.transaction_code,
+        effective_date: tx.effective_date,
+        issued_date: todayIso(),
+        signatory_name: 'Rina Kusuma',
+        signatory_title: 'VP Human Resources',
+        status: 'ISSUED',
+        summary: `${tx.transaction_type}: ${tx.previous_position_name} (${tx.previous_department_name}) → ${tx.new_position_name} (${tx.new_department_name}). Efektif ${tx.effective_date}.`,
+        created_by: authed.full_name,
+        created_at: nowIso(),
+      };
+      decisionLettersStore.unshift(skRecord);
+    }
+
+    pushAudit(authed, `EMPLOYMENT_TX_${p.decision}`, 'employment', 'transaction', tx.id, prev, tx);
+    return { success: true, data: tx as T };
+  }
+
+  if (pathname === '/employment/decision-letters/format' && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'employee.read');
+    return { success: true, data: decisionLetterFormatStore as T };
+  }
+
+  if (pathname === '/employment/decision-letters/format' && m === 'PUT') {
+    const authed = requireAuth();
+    if (!hasPerm(authed, 'organization.update') && !hasPerm(authed, 'role.update')) {
+      throw new ApiError(403, 'FORBIDDEN', 'Hanya Company Admin yang dapat mengubah format nomor SK');
+    }
+    const p = body as { pattern: string };
+    decisionLetterFormatStore.pattern = p.pattern.trim() || 'SK/{TYPE}/{YYYY}/{MM}/{SEQ}';
+    decisionLetterFormatStore.sample_preview = formatSkPreview(
+      decisionLetterFormatStore.pattern,
+      'PROMOTION',
+      todayIso(),
+      decisionLetterFormatStore.next_sequence
+    );
+    decisionLetterFormatStore.updated_at = nowIso();
+    decisionLetterFormatStore.updated_by = authed.full_name;
+    pushAudit(authed, 'UPDATE_SK_FORMAT', 'employment', 'decision_letter_format', 'default', null, decisionLetterFormatStore);
+    return { success: true, data: decisionLetterFormatStore as T };
+  }
+
+  if (pathname === '/employment/decision-letters' && m === 'GET') {
+    const authed = requireAuth();
+    requirePermission(authed, 'employee.read');
+    let rows = [...decisionLettersStore];
+    const q = (sp.get('search') ?? '').toLowerCase().trim();
+    const letterType = sp.get('letter_type') ?? '';
+    const status = sp.get('status') ?? '';
+    if (q) {
+      rows = rows.filter(
+        (r) =>
+          r.sk_number.toLowerCase().includes(q) ||
+          r.employee_name.toLowerCase().includes(q) ||
+          r.title.toLowerCase().includes(q)
+      );
+    }
+    if (letterType) rows = rows.filter((r) => r.letter_type === letterType);
+    if (status) rows = rows.filter((r) => r.status === status);
+    const paged = paginate(rows, sp);
+    return { success: true, data: paged.data as T, meta: paged.meta };
+  }
+
+  if (pathname === '/employment/decision-letters' && m === 'POST') {
+    const authed = requireAuth();
+    if (!hasPerm(authed, 'employee.update') && !hasPerm(authed, 'employee.status')) {
+      throw new ApiError(403, 'FORBIDDEN', 'Tidak memiliki izin menerbitkan Surat Keputusan');
+    }
+    const p = body as {
+      employee_id: string;
+      letter_type: DecisionLetterType;
+      title: string;
+      source_reference?: string;
+      effective_date: string;
+      signatory_name: string;
+      signatory_title: string;
+      summary: string;
+    };
+    const emp = employeesStore.find((e) => e.id === p.employee_id);
+    if (!emp) throw new ApiError(404, 'NOT_FOUND', 'Employee not found');
+    const skNumber = generateNextSkNumber(p.letter_type, p.effective_date);
+    const created: DecisionLetterItem = {
+      id: `sk-${Date.now()}`,
+      sk_number: skNumber,
+      letter_type: p.letter_type,
+      title: p.title,
+      employee_id: emp.id,
+      employee_number: emp.employee_number,
+      employee_name: emp.full_name,
+      department_name: resolveDepartmentName(emp.department_id),
+      position_name: resolvePositionName(emp.position_id),
+      source_reference: p.source_reference?.trim() || null,
+      effective_date: p.effective_date,
+      issued_date: todayIso(),
+      signatory_name: p.signatory_name,
+      signatory_title: p.signatory_title,
+      status: 'ISSUED',
+      summary: p.summary,
+      created_by: authed.full_name,
+      created_at: nowIso(),
+    };
+    decisionLettersStore.unshift(created);
+    pushAudit(authed, 'ISSUE_DECISION_LETTER', 'employment', 'decision_letter', created.id, null, created);
+    return { success: true, data: created as T };
+  }
+
   throw new ApiError(404, 'NOT_FOUND', `Mock route not implemented: ${m} ${pathname}`);
 }
+
+// In-memory stores for HR-03 Employment Management fallback
+// TODO: hapus fallback setelah HRS-74 selesai
+function hasPerm(user: AuthenticatedUser, code: string): boolean {
+  return user.permissions.some((p) => p.code.toLowerCase() === code.toLowerCase());
+}
+
+function resolveBranchName(branchId: string): string {
+  return branchesStore.find((b) => b.id === branchId)?.branch_name ?? '-';
+}
+
+function resolveDepartmentName(departmentId: string): string {
+  return departmentsStore.find((d) => d.id === departmentId)?.department_name ?? '-';
+}
+
+function resolvePositionName(positionId: string): string {
+  return positionsStore.find((p) => p.id === positionId)?.position_name ?? '-';
+}
+
+function resolveJobLevelName(jobLevelId: string): string {
+  const found = jobLevelsStore.find((l) => l.id === jobLevelId);
+  return found ? `${found.level_code} · ${found.level_name}` : '-';
+}
+
+function shiftIsoDate(iso: string, deltaDays: number): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + deltaDays);
+  return d.toISOString().slice(0, 10);
+}
+
+function diffMonths(startIso: string, endIso: string): number {
+  const s = new Date(`${startIso}T00:00:00Z`);
+  const e = new Date(`${endIso}T00:00:00Z`);
+  const days = Math.max(0, Math.round((e.getTime() - s.getTime()) / 86_400_000));
+  return Math.max(1, Math.round(days / 30));
+}
+
+function diffDaysFromToday(targetIso: string | null): number | null {
+  if (!targetIso) return null;
+  const today = new Date(`${todayIso()}T00:00:00Z`);
+  const target = new Date(`${targetIso}T00:00:00Z`);
+  return Math.round((target.getTime() - today.getTime()) / 86_400_000);
+}
+
+function formatSkPreview(
+  pattern: string,
+  letterType: DecisionLetterType,
+  effectiveDate: string,
+  seq: number
+): string {
+  const [yyyy = '2026', mm = '12'] = effectiveDate.split('-');
+  const typeCodeMap: Record<DecisionLetterType, string> = {
+    CONTRACT: 'PKWT',
+    RENEWAL: 'PERP',
+    MUTATION: 'MUT',
+    PROMOTION: 'PROM',
+    DEMOTION: 'DEM',
+    STATUS_CHANGE: 'STAT',
+  };
+  return pattern
+    .replace(/\{TYPE\}/g, typeCodeMap[letterType] ?? letterType)
+    .replace(/\{YYYY\}/g, yyyy)
+    .replace(/\{MM\}/g, mm)
+    .replace(/\{SEQ\}/g, String(seq).padStart(4, '0'));
+}
+
+const decisionLetterFormatStore: DecisionLetterFormatConfig = {
+  pattern: 'SK/{TYPE}/{YYYY}/{MM}/{SEQ}',
+  next_sequence: 104,
+  sample_preview: 'SK/PROM/2026/12/0104',
+  updated_at: '2026-12-01T08:00:00Z',
+  updated_by: 'System Super Admin',
+};
+
+function generateNextSkNumber(letterType: DecisionLetterType, effectiveDate: string): string {
+  const seq = decisionLetterFormatStore.next_sequence;
+  decisionLetterFormatStore.next_sequence += 1;
+  decisionLetterFormatStore.sample_preview = formatSkPreview(
+    decisionLetterFormatStore.pattern,
+    'PROMOTION',
+    todayIso(),
+    decisionLetterFormatStore.next_sequence
+  );
+  return formatSkPreview(decisionLetterFormatStore.pattern, letterType, effectiveDate, seq);
+}
+
+const contractPoliciesStore: ContractPolicyVersion[] = [
+  {
+    id: 'pol-2026-2',
+    version: 'v2026.2',
+    effective_date: '2026-07-01',
+    is_active: true,
+    updated_by: 'System Super Admin',
+    updated_at: '2026-11-15T09:00:00Z',
+    rules: [
+      {
+        contract_type: 'PKWT',
+        max_duration_months: 24,
+        max_extensions: 2,
+        probation_max_months: 0,
+        enforcement_mode: 'BLOCK',
+        notes: 'PKWT dilarang mencantumkan masa percobaan; akumulasi maksimal mengikuti regulasi.',
+      },
+      {
+        contract_type: 'PKWTT',
+        max_duration_months: null,
+        max_extensions: null,
+        probation_max_months: 3,
+        enforcement_mode: 'BLOCK',
+        notes: 'Masa percobaan PKWTT maksimal 3 bulan.',
+      },
+      {
+        contract_type: 'PROBATION',
+        max_duration_months: 3,
+        max_extensions: 0,
+        probation_max_months: 3,
+        enforcement_mode: 'BLOCK',
+        notes: 'Kontrak masa percobaan maksimal 3 bulan tanpa perpanjangan.',
+      },
+      {
+        contract_type: 'INTERNSHIP',
+        max_duration_months: 12,
+        max_extensions: 1,
+        probation_max_months: 0,
+        enforcement_mode: 'WARN',
+        notes: 'Program pemagangan maksimal 12 bulan dengan peringatan jika diperpanjang.',
+      },
+      {
+        contract_type: 'OUTSOURCE',
+        max_duration_months: 12,
+        max_extensions: 2,
+        probation_max_months: 0,
+        enforcement_mode: 'WARN',
+        notes: 'Alih daya mengikuti perjanjian kerja sama vendor.',
+      },
+    ],
+    regulatory_parameters: [
+      {
+        key: 'uu27_2026_pkwt_max_total_months',
+        label: 'Batas Akumulasi Total PKWT (Bulan)',
+        regulation_ref: 'UU 27/2026 — Menunggu PP Turunan',
+        value: '60',
+        status: 'PENDING_DERIVATIVE',
+        updated_at: '2026-11-15T09:00:00Z',
+      },
+      {
+        key: 'uu27_2026_pkwt_compensation_formula',
+        label: 'Rumus Uang Kompensasi Akhir PKWT',
+        regulation_ref: 'UU 27/2026 — Menunggu PP Turunan',
+        value: '(masa_kerja_bulan / 12) * 1_bulan_upah',
+        status: 'PENDING_DERIVATIVE',
+        updated_at: '2026-11-15T09:00:00Z',
+      },
+      {
+        key: 'uu27_2026_outsourcing_job_scope',
+        label: 'Cakupan Jenis Pekerjaan Alih Daya',
+        regulation_ref: 'UU 27/2026 — Menunggu PP Turunan',
+        value: 'NON_CORE_AND_SPECIFIED',
+        status: 'PENDING_DERIVATIVE',
+        updated_at: '2026-11-15T09:00:00Z',
+      },
+    ],
+  },
+  {
+    id: 'pol-2026-1',
+    version: 'v2026.1',
+    effective_date: '2026-01-01',
+    is_active: false,
+    updated_by: 'System Super Admin',
+    updated_at: '2026-01-01T08:00:00Z',
+    rules: [
+      {
+        contract_type: 'PKWT',
+        max_duration_months: 12,
+        max_extensions: 1,
+        probation_max_months: 0,
+        enforcement_mode: 'WARN',
+        notes: 'Kebijakan awal sebelum penyesuaian Q3 2026.',
+      },
+    ],
+    regulatory_parameters: [],
+  },
+];
+
+function evaluateContractPolicy(
+  policy: ContractPolicyVersion | undefined,
+  input: {
+    contract_type: ContractCategory;
+    start_date: string;
+    end_date: string | null;
+    probation_end_date: string | null;
+    extension_sequence: number;
+  }
+): { warnings: string[]; blocked: string[] } {
+  const rule = policy?.rules.find((r) => r.contract_type === input.contract_type);
+  const issues: string[] = [];
+  if (rule) {
+    if (input.end_date && rule.max_duration_months !== null) {
+      const duration = diffMonths(input.start_date, input.end_date);
+      if (duration > rule.max_duration_months) {
+        issues.push(
+          `Durasi kontrak (${duration} bulan) melebihi batas kebijakan ${rule.contract_type} (${rule.max_duration_months} bulan).`
+        );
+      }
+    }
+    if (rule.max_extensions !== null && input.extension_sequence > rule.max_extensions) {
+      issues.push(
+        `Perpanjangan ke-${input.extension_sequence} melebihi batas maksimal ${rule.max_extensions}x untuk ${rule.contract_type}.`
+      );
+    }
+    if (input.probation_end_date && rule.probation_max_months !== null) {
+      const probMonths = diffMonths(input.start_date, input.probation_end_date);
+      if (rule.probation_max_months === 0) {
+        issues.push(`Kontrak jenis ${rule.contract_type} tidak diperbolehkan memiliki masa percobaan.`);
+      } else if (probMonths > rule.probation_max_months) {
+        issues.push(
+          `Masa percobaan (${probMonths} bulan) melebihi batas maksimal ${rule.probation_max_months} bulan.`
+        );
+      }
+    }
+    if (issues.length > 0 && rule.enforcement_mode === 'BLOCK') {
+      return { warnings: [], blocked: issues };
+    }
+  }
+  return { warnings: issues, blocked: [] };
+}
+
+function findOverlappingContract(
+  employeeId: string,
+  startDate: string,
+  endDate: string | null,
+  excludeContractId?: string
+): EmploymentContractRecord | undefined {
+  const newEnd = endDate ?? '9999-12-31';
+  return employmentContractsStore.find((c) => {
+    if (c.employee_id !== employeeId) return false;
+    if (excludeContractId && c.id === excludeContractId) return false;
+    if (c.status !== 'ACTIVE' && c.status !== 'EXPIRING') return false;
+    const existingEnd = c.end_date ?? '9999-12-31';
+    return startDate <= existingEnd && c.start_date <= newEnd;
+  });
+}
+
+function buildContractRecord(
+  emp: MockEmployeeRecord,
+  input: {
+    contract_type: ContractCategory;
+    start_date: string;
+    end_date: string | null;
+    probation_end_date: string | null;
+    extension_sequence: number;
+    parent_contract_id: string | null;
+    policy_version: string;
+    policy_warnings: string[];
+    notes: string | null;
+  }
+): EmploymentContractRecord {
+  const daysLeft = diffDaysFromToday(input.end_date);
+  const status: ContractLifecycleStatus =
+    daysLeft === null ? 'ACTIVE' : daysLeft < 0 ? 'EXPIRED' : daysLeft <= 90 ? 'EXPIRING' : 'ACTIVE';
+  const empTypeMap: Record<ContractCategory, EmploymentType> = {
+    PKWT: 'CONTRACT',
+    PKWTT: 'PERMANENT',
+    PROBATION: 'PERMANENT',
+    INTERNSHIP: 'INTERNSHIP',
+    OUTSOURCE: 'CONTRACT',
+  };
+  return {
+    id: `ec-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    contract_number: `${input.contract_type}-${input.start_date.slice(0, 4)}-${String(employmentContractsStore.length + 101).padStart(3, '0')}`,
+    employee_id: emp.id,
+    employee_number: emp.employee_number,
+    employee_name: emp.full_name,
+    department_name: resolveDepartmentName(emp.department_id),
+    position_name: resolvePositionName(emp.position_id),
+    branch_name: resolveBranchName(emp.branch_id),
+    contract_type: input.contract_type,
+    employment_type: empTypeMap[input.contract_type],
+    start_date: input.start_date,
+    end_date: input.end_date,
+    probation_end_date: input.probation_end_date,
+    duration_months: input.end_date ? diffMonths(input.start_date, input.end_date) : null,
+    extension_sequence: input.extension_sequence,
+    parent_contract_id: input.parent_contract_id,
+    status,
+    policy_version: input.policy_version,
+    policy_warnings: input.policy_warnings,
+    days_until_expiry: daysLeft,
+    reminder_tier_sent: null,
+    notes: input.notes,
+    created_at: nowIso(),
+    updated_at: nowIso(),
+  };
+}
+
+function refreshEmploymentContractMetrics(records: EmploymentContractRecord[]): EmploymentContractRecord[] {
+  return records.map((r) => {
+    const daysLeft = diffDaysFromToday(r.end_date);
+    let status = r.status;
+    if (status !== 'CLOSED' && status !== 'DRAFT' && daysLeft !== null) {
+      status = daysLeft < 0 ? 'EXPIRED' : daysLeft <= 90 ? 'EXPIRING' : 'ACTIVE';
+    }
+    return { ...r, days_until_expiry: daysLeft, status };
+  });
+}
+
+const employmentContractsStore: EmploymentContractRecord[] = [
+  {
+    id: 'ec-001',
+    contract_number: 'PKWTT-2023-001',
+    employee_id: 'emp-001',
+    employee_number: 'EMP-2023-0001',
+    employee_name: 'Rina Kusuma',
+    department_name: 'Human Resources',
+    position_name: 'HR Manager',
+    branch_name: 'Jakarta HQ',
+    contract_type: 'PKWTT',
+    employment_type: 'PERMANENT',
+    start_date: '2023-01-10',
+    end_date: null,
+    probation_end_date: '2023-04-10',
+    duration_months: null,
+    extension_sequence: 0,
+    parent_contract_id: null,
+    status: 'ACTIVE',
+    policy_version: 'v2026.2',
+    policy_warnings: [],
+    days_until_expiry: null,
+    reminder_tier_sent: null,
+    notes: 'Karyawan tetap PKWTT.',
+    created_at: '2023-01-10T08:00:00Z',
+    updated_at: '2023-01-10T08:00:00Z',
+  },
+  {
+    id: 'ec-002',
+    contract_number: 'PKWT-2026-014',
+    employee_id: 'emp-004',
+    employee_number: 'EMP-2024-0004',
+    employee_name: 'Budi Santoso',
+    department_name: 'Engineering',
+    position_name: 'Backend Engineer',
+    branch_name: 'Jakarta HQ',
+    contract_type: 'PKWT',
+    employment_type: 'CONTRACT',
+    start_date: '2026-01-05',
+    end_date: shiftIsoDate(todayIso(), 12),
+    probation_end_date: null,
+    duration_months: 12,
+    extension_sequence: 1,
+    parent_contract_id: 'ec-002-prev',
+    status: 'EXPIRING',
+    policy_version: 'v2026.2',
+    policy_warnings: [],
+    days_until_expiry: 12,
+    reminder_tier_sent: 30,
+    notes: 'Perpanjangan PKWT tahap 1.',
+    created_at: '2026-01-05T08:00:00Z',
+    updated_at: '2026-11-23T08:00:00Z',
+  },
+  {
+    id: 'ec-003',
+    contract_number: 'PKWT-2026-021',
+    employee_id: 'emp-005',
+    employee_number: 'EMP-2024-0005',
+    employee_name: 'Dewi Lestari',
+    department_name: 'Finance',
+    position_name: 'Payroll Specialist',
+    branch_name: 'Surabaya Branch',
+    contract_type: 'PKWT',
+    employment_type: 'CONTRACT',
+    start_date: '2026-01-20',
+    end_date: shiftIsoDate(todayIso(), 27),
+    probation_end_date: null,
+    duration_months: 12,
+    extension_sequence: 0,
+    parent_contract_id: null,
+    status: 'EXPIRING',
+    policy_version: 'v2026.2',
+    policy_warnings: [],
+    days_until_expiry: 27,
+    reminder_tier_sent: 60,
+    notes: 'Kontrak awal 12 bulan.',
+    created_at: '2026-01-20T08:00:00Z',
+    updated_at: '2026-10-25T08:00:00Z',
+  },
+  {
+    id: 'ec-004',
+    contract_number: 'INT-2026-008',
+    employee_id: 'emp-006',
+    employee_number: 'EMP-2025-0006',
+    employee_name: 'Fajar Pratama',
+    department_name: 'Engineering',
+    position_name: 'Frontend Intern',
+    branch_name: 'Bandung Tech Hub',
+    contract_type: 'INTERNSHIP',
+    employment_type: 'INTERNSHIP',
+    start_date: '2026-08-01',
+    end_date: shiftIsoDate(todayIso(), 54),
+    probation_end_date: null,
+    duration_months: 6,
+    extension_sequence: 0,
+    parent_contract_id: null,
+    status: 'EXPIRING',
+    policy_version: 'v2026.2',
+    policy_warnings: [],
+    days_until_expiry: 54,
+    reminder_tier_sent: null,
+    notes: 'Program magang 6 bulan.',
+    created_at: '2026-08-01T08:00:00Z',
+    updated_at: '2026-08-01T08:00:00Z',
+  },
+];
+
+const contractReminderConfigStore: ContractReminderConfig = {
+  tiers: [
+    {
+      days_before: 90,
+      label: 'T-90 · Perencanaan Awal',
+      channels: ['IN_APP', 'EMAIL'],
+      recipients: ['HR_ADMIN'],
+      enabled: true,
+    },
+    {
+      days_before: 60,
+      label: 'T-60 · Evaluasi Atasan',
+      channels: ['IN_APP', 'EMAIL'],
+      recipients: ['HR_ADMIN', 'DIRECT_MANAGER'],
+      enabled: true,
+    },
+    {
+      days_before: 30,
+      label: 'T-30 · Keputusan Perpanjangan / Konversi',
+      channels: ['IN_APP', 'EMAIL', 'WHATSAPP'],
+      recipients: ['HR_ADMIN', 'DIRECT_MANAGER'],
+      enabled: true,
+    },
+    {
+      days_before: 14,
+      label: 'T-14 · Eskalasi Mendesak',
+      channels: ['IN_APP', 'EMAIL', 'WHATSAPP'],
+      recipients: ['HR_ADMIN', 'DIRECT_MANAGER', 'EMPLOYEE'],
+      enabled: true,
+    },
+  ],
+  updated_at: '2026-11-10T09:00:00Z',
+  updated_by: 'System Super Admin',
+};
+
+const employmentTransactionsStore: EmploymentTransactionItem[] = [
+  {
+    id: 'tx-001',
+    transaction_code: 'TRX-EMP-0001',
+    employee_id: 'emp-002',
+    employee_number: 'EMP-2023-0002',
+    employee_name: 'Andi Wijaya',
+    transaction_type: 'PROMOTION',
+    effective_date: '2027-01-01',
+    previous_employment_end_date: '2026-12-31',
+    previous_branch_name: 'Jakarta HQ',
+    previous_department_name: 'Engineering',
+    previous_position_name: 'Senior Software Engineer',
+    previous_job_level_name: 'L4 · Senior',
+    previous_employment_status: 'ACTIVE',
+    new_branch_id: 'branch-jkt',
+    new_branch_name: 'Jakarta HQ',
+    new_department_id: 'dept-eng',
+    new_department_name: 'Engineering',
+    new_position_id: 'pos-lead',
+    new_position_name: 'Engineering Lead',
+    new_job_level_id: 'lvl-5',
+    new_job_level_name: 'L5 · Lead',
+    new_employment_status: 'ACTIVE',
+    reason: 'Hasil evaluasi kinerja tahunan Exceeds Expectations.',
+    status: 'PENDING',
+    submitted_by: 'Rina Kusuma',
+    submitted_at: '2026-12-18T10:15:00Z',
+    reviewed_by: null,
+    reviewed_at: null,
+    decision_notes: null,
+    generated_sk_number: null,
+  },
+  {
+    id: 'tx-002',
+    transaction_code: 'TRX-EMP-0002',
+    employee_id: 'emp-003',
+    employee_number: 'EMP-2023-0003',
+    employee_name: 'Siti Rahma',
+    transaction_type: 'MUTATION',
+    effective_date: '2026-12-01',
+    previous_employment_end_date: '2026-11-30',
+    previous_branch_name: 'Jakarta HQ',
+    previous_department_name: 'Operations',
+    previous_position_name: 'Operations Analyst',
+    previous_job_level_name: 'L3 · Mid',
+    previous_employment_status: 'ACTIVE',
+    new_branch_id: 'branch-bdg',
+    new_branch_name: 'Bandung Tech Hub',
+    new_department_id: 'dept-ops',
+    new_department_name: 'Operations',
+    new_position_id: 'pos-ops-sr',
+    new_position_name: 'Regional Operations Coordinator',
+    new_job_level_id: 'lvl-3',
+    new_job_level_name: 'L3 · Mid',
+    new_employment_status: 'ACTIVE',
+    reason: 'Rotasi operasional pembukaan cabang Bandung.',
+    status: 'APPROVED',
+    submitted_by: 'Rina Kusuma',
+    submitted_at: '2026-11-15T09:00:00Z',
+    reviewed_by: 'System Super Admin',
+    reviewed_at: '2026-11-20T14:30:00Z',
+    decision_notes: 'Disetujui sesuai kebutuhan cabang.',
+    generated_sk_number: 'SK/MUT/2026/12/0102',
+  },
+];
+
+const decisionLettersStore: DecisionLetterItem[] = [
+  {
+    id: 'sk-102',
+    sk_number: 'SK/MUT/2026/12/0102',
+    letter_type: 'MUTATION',
+    title: 'Surat Keputusan Mutasi Cabang — Siti Rahma',
+    employee_id: 'emp-003',
+    employee_number: 'EMP-2023-0003',
+    employee_name: 'Siti Rahma',
+    department_name: 'Operations',
+    position_name: 'Regional Operations Coordinator',
+    source_reference: 'TRX-EMP-0002',
+    effective_date: '2026-12-01',
+    issued_date: '2026-11-20',
+    signatory_name: 'Rina Kusuma',
+    signatory_title: 'VP Human Resources',
+    status: 'ISSUED',
+    summary: 'Mutasi dari Jakarta HQ ke Bandung Tech Hub sebagai Regional Operations Coordinator.',
+    created_by: 'System Super Admin',
+    created_at: '2026-11-20T14:30:00Z',
+  },
+  {
+    id: 'sk-103',
+    sk_number: 'SK/PERP/2026/01/0103',
+    letter_type: 'RENEWAL',
+    title: 'Surat Keputusan Perpanjangan PKWT — Budi Santoso',
+    employee_id: 'emp-004',
+    employee_number: 'EMP-2024-0004',
+    employee_name: 'Budi Santoso',
+    department_name: 'Engineering',
+    position_name: 'Backend Engineer',
+    source_reference: 'PKWT-2026-014',
+    effective_date: '2026-01-05',
+    issued_date: '2026-01-02',
+    signatory_name: 'Rina Kusuma',
+    signatory_title: 'VP Human Resources',
+    status: 'ISSUED',
+    summary: 'Perpanjangan PKWT tahap 1 selama 12 bulan di Departemen Engineering.',
+    created_by: 'Rina Kusuma',
+    created_at: '2026-01-02T11:00:00Z',
+  },
+];
 
 // In-memory stores for HR-39 Security & Administration fallback
 // TODO: hapus fallback setelah HRS-197 selesai

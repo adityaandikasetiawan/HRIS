@@ -31,6 +31,21 @@ const EmployeeChangeRequestsPage = lazy(
   () => import('@/features/employees/EmployeeChangeRequestsPage')
 );
 const EmployeeImportPage = lazy(() => import('@/features/employees/EmployeeImportPage'));
+const EmploymentContractsPage = lazy(
+  () => import('@/features/employment/EmploymentContractsPage')
+);
+const EmploymentContractFormPage = lazy(
+  () => import('@/features/employment/EmploymentContractFormPage')
+);
+const EmploymentTransactionsPage = lazy(
+  () => import('@/features/employment/EmploymentTransactionsPage')
+);
+const ExpiringContractsDashboardPage = lazy(
+  () => import('@/features/employment/ExpiringContractsDashboardPage')
+);
+const DecisionLettersPage = lazy(
+  () => import('@/features/employment/DecisionLettersPage')
+);
 const AttendancePage = lazy(() => import('@/features/attendance/AttendancePage'));
 const LeavePage = lazy(() => import('@/features/leave/LeavePage'));
 const OvertimePage = lazy(() => import('@/features/overtime/OvertimePage'));
@@ -207,6 +222,67 @@ export default function App() {
             <ProtectedRoute requiredPermission="employee.read">
               <LazyRoute>
                 <EmployeeHistoryPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="employment/contracts"
+          element={
+            <ProtectedRoute requiredPermission="employee.read">
+              <LazyRoute>
+                <EmploymentContractsPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="employment/contracts/new"
+          element={
+            <ProtectedRoute requiredPermission="employee.create">
+              <LazyRoute>
+                <EmploymentContractFormPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="employment/contracts/:id/renew"
+          element={
+            <ProtectedRoute requiredPermission="employee.update">
+              <LazyRoute>
+                <EmploymentContractFormPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="employment/transactions"
+          element={
+            <ProtectedRoute requiredPermission="employee.read">
+              <LazyRoute>
+                <EmploymentTransactionsPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="employment/expiring"
+          element={
+            <ProtectedRoute requiredPermission="employee.read">
+              <LazyRoute>
+                <ExpiringContractsDashboardPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="employment/decision-letters"
+          element={
+            <ProtectedRoute requiredPermission="employee.read">
+              <LazyRoute>
+                <DecisionLettersPage />
               </LazyRoute>
             </ProtectedRoute>
           }

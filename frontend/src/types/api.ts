@@ -888,3 +888,161 @@ export interface BreakGlassSessionItem {
   audit_tag: string;
   created_at: string;
 }
+
+// HR-03 Employment Management (HRS-86 / HRS-6)
+export type ContractCategory = 'PKWT' | 'PKWTT' | 'PROBATION' | 'INTERNSHIP' | 'OUTSOURCE';
+export type ContractLifecycleStatus = 'ACTIVE' | 'EXPIRING' | 'EXPIRED' | 'CLOSED' | 'DRAFT';
+export type PolicyEnforcementMode = 'WARN' | 'BLOCK';
+
+export interface EmploymentContractRecord {
+  id: string;
+  contract_number: string;
+  employee_id: string;
+  employee_number: string;
+  employee_name: string;
+  department_name: string;
+  position_name: string;
+  branch_name: string;
+  contract_type: ContractCategory;
+  employment_type: EmploymentType;
+  start_date: string;
+  end_date: string | null;
+  probation_end_date: string | null;
+  duration_months: number | null;
+  extension_sequence: number;
+  parent_contract_id: string | null;
+  status: ContractLifecycleStatus;
+  policy_version: string;
+  policy_warnings: string[];
+  days_until_expiry: number | null;
+  reminder_tier_sent: number | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ContractPolicyRule {
+  contract_type: ContractCategory;
+  max_duration_months: number | null;
+  max_extensions: number | null;
+  probation_max_months: number | null;
+  enforcement_mode: PolicyEnforcementMode;
+  notes: string;
+}
+
+export interface RegulatoryParameter {
+  key: string;
+  label: string;
+  regulation_ref: string;
+  value: string;
+  status: 'PENDING_DERIVATIVE' | 'ACTIVE_OVERRIDE';
+  updated_at: string;
+}
+
+export interface ContractPolicyVersion {
+  id: string;
+  version: string;
+  effective_date: string;
+  is_active: boolean;
+  updated_by: string;
+  updated_at: string;
+  rules: ContractPolicyRule[];
+  regulatory_parameters: RegulatoryParameter[];
+}
+
+export type EmploymentTransactionType = 'MUTATION' | 'PROMOTION' | 'DEMOTION' | 'STATUS_CHANGE';
+export type EmploymentTransactionStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export interface EmploymentTransactionItem {
+  id: string;
+  transaction_code: string;
+  employee_id: string;
+  employee_number: string;
+  employee_name: string;
+  transaction_type: EmploymentTransactionType;
+  effective_date: string;
+  previous_employment_end_date: string;
+  previous_branch_name: string;
+  previous_department_name: string;
+  previous_position_name: string;
+  previous_job_level_name: string;
+  previous_employment_status: EmploymentStatus;
+  new_branch_id: string;
+  new_branch_name: string;
+  new_department_id: string;
+  new_department_name: string;
+  new_position_id: string;
+  new_position_name: string;
+  new_job_level_id: string;
+  new_job_level_name: string;
+  new_employment_status: EmploymentStatus;
+  reason: string;
+  status: EmploymentTransactionStatus;
+  submitted_by: string;
+  submitted_at: string;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  decision_notes: string | null;
+  generated_sk_number: string | null;
+}
+
+export interface ContractReminderTier {
+  days_before: number;
+  label: string;
+  channels: Array<'EMAIL' | 'IN_APP' | 'WHATSAPP'>;
+  recipients: Array<'HR_ADMIN' | 'DIRECT_MANAGER' | 'EMPLOYEE'>;
+  enabled: boolean;
+}
+
+export interface ContractReminderConfig {
+  tiers: ContractReminderTier[];
+  updated_at: string;
+  updated_by: string;
+}
+
+export interface ExpiringContractsSummary {
+  total_expiring: number;
+  critical_14d: number;
+  soon_30d: number;
+  upcoming_60d: number;
+  upcoming_90d: number;
+  items: EmploymentContractRecord[];
+}
+
+export type DecisionLetterType =
+  | 'CONTRACT'
+  | 'RENEWAL'
+  | 'MUTATION'
+  | 'PROMOTION'
+  | 'DEMOTION'
+  | 'STATUS_CHANGE';
+export type DecisionLetterStatus = 'DRAFT' | 'ISSUED' | 'REVOKED';
+
+export interface DecisionLetterItem {
+  id: string;
+  sk_number: string;
+  letter_type: DecisionLetterType;
+  title: string;
+  employee_id: string;
+  employee_number: string;
+  employee_name: string;
+  department_name: string;
+  position_name: string;
+  source_reference: string | null;
+  effective_date: string;
+  issued_date: string;
+  signatory_name: string;
+  signatory_title: string;
+  status: DecisionLetterStatus;
+  summary: string;
+  created_by: string;
+  created_at: string;
+}
+
+export interface DecisionLetterFormatConfig {
+  pattern: string;
+  next_sequence: number;
+  sample_preview: string;
+  updated_at: string;
+  updated_by: string;
+}
