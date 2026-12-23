@@ -226,7 +226,7 @@ export function ReimbursementPage() {
 
   const handleExport = async () => {
     try {
-      await apiDownload(`/reimbursements/export${buildQueryString(filterParams)}`, 'reimbursements.csv');
+      await apiDownload(`/reimbursements/export${buildQueryString(filterParams)}`, 'reimbursements.xlsx');
       notifySuccess('Reimbursements CSV exported');
     } catch (err) {
       notifyError('Export failed', err instanceof ApiError ? err.message : undefined);
@@ -424,7 +424,7 @@ export function ReimbursementPage() {
           <>
             <Button type="button" variant="outline" onClick={handleExport}>
               <Download className="h-4 w-4" />
-              Export CSV
+              Export
             </Button>
             {canCreate && (user?.employee_id || canSubmitForOthers) ? (
               <Button

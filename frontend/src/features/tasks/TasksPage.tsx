@@ -225,7 +225,7 @@ export function TasksPage() {
 
   const handleExport = async () => {
     try {
-      await apiDownload(`/tasks/export${buildQueryString(filterParams)}`, 'tasks.csv');
+      await apiDownload(`/tasks/export${buildQueryString(filterParams)}`, 'tasks.xlsx');
       notifySuccess('Tasks CSV exported');
     } catch (err) {
       notifyError('Export failed', err instanceof ApiError ? err.message : undefined);
@@ -401,7 +401,7 @@ export function TasksPage() {
             </div>
             <Button type="button" variant="outline" onClick={handleExport}>
               <Download className="h-4 w-4" />
-              Export CSV
+              Export
             </Button>
             {canCreate ? (
               <Button

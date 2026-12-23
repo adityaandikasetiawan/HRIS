@@ -21,6 +21,7 @@ import {
 import { UserAvatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Tooltip } from '@/components/ui/tooltip';
 import {
   Dialog,
   DialogContent,
@@ -36,7 +37,7 @@ const MODULE_OPTIONS = [
   { label: 'Users', value: 'users' },
   { label: 'Roles', value: 'roles' },
   { label: 'Org', value: 'organization' },
-  { label: 'Employees', value: 'employees' },
+  { label: 'Employees', value: 'employee' },
   { label: 'Attendance', value: 'attendance' },
   { label: 'Leave', value: 'leave' },
   { label: 'Overtime', value: 'overtime' },
@@ -58,6 +59,10 @@ function getActionVariant(action: string): 'success' | 'info' | 'warning' | 'dan
 }
 
 const HIDDEN_AUDIT_FIELDS = new Set(['created_at', 'updated_at']);
+
+function formatAuditText(value: string): string {
+  return value.replace(/_/g, ' ');
+}
 
 function formatFieldLabel(key: string): string {
   return key
@@ -164,8 +169,8 @@ export function AuditLogsPage() {
 
   const handleExport = async () => {
     try {
-      await apiDownload(`/audit-logs/export${buildQueryString(filterParams)}`, 'audit-logs.csv');
-      notifySuccess('Audit logs CSV exported');
+      await apiDownload(`/audit-logs/export${buildQueryString(filterParams)}`, 'audit-logs.xlsx');
+      notifySuccess('Audit logs Excel exported');
     } catch (err) {
       notifyError('Export failed', err instanceof ApiError ? err.message : undefined);
     }
@@ -199,21 +204,23 @@ export function AuditLogsPage() {
       header: 'Module',
       render: (row) => (
         <Badge variant="secondary" className="capitalize">
-          {row.module}
+          {formatAuditText(row.module)}
         </Badge>
       ),
     },
     {
       key: 'action',
       header: 'Action',
-      render: (row) => <Badge variant={getActionVariant(row.action)}>{row.action}</Badge>,
+      render: (row) => (
+        <Badge variant={getActionVariant(row.action)}>{formatAuditText(row.action)}</Badge>
+      ),
     },
     {
       key: 'entity',
       header: 'Entity',
       render: (row) => (
         <span className="inline-flex rounded-md bg-slate-100/80 px-2 py-0.5 font-mono text-xs text-slate-600">
-          {row.entity_type}
+          {formatAuditText(row.entity_type)}
           {row.entity_id ? ` · ${row.entity_id.slice(0, 8)}` : ''}
         </span>
       ),
@@ -288,22 +295,23 @@ export function AuditLogsPage() {
           className="min-w-[235px]"
         />
         {hasFilters ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            title="Clear filters"
-            aria-label="Clear filters"
-            onClick={() => {
-              setSearch('');
-              setModuleFilter('');
-              setDateRange({ startDate: '', endDate: '' });
-              setPage(1);
-            }}
-            className="h-9 w-9 shrink-0 rounded-xl text-slate-500 hover:text-slate-900"
-          >
-            <RotateCcw className="h-4 w-4" />
-          </Button>
+          <Tooltip content="Clear filters">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              aria-label="Clear filters"
+              onClick={() => {
+                setSearch('');
+                setModuleFilter('');
+                setDateRange({ startDate: '', endDate: '' });
+                setPage(1);
+              }}
+              className="h-9 w-9 shrink-0 rounded-xl text-slate-500 hover:text-slate-900"
+            >
+              <RotateCcw className="h-4 w-4" />
+            </Button>
+          </Tooltip>
         ) : null}
         <Button
           type="button"
@@ -311,7 +319,7 @@ export function AuditLogsPage() {
           onClick={handleExport}
         >
           <Download className="h-4 w-4" />
-          Export CSV
+          Export
         </Button>
       </FilterPanel>
 
@@ -345,7 +353,7 @@ export function AuditLogsPage() {
             <DialogTitle>Audit Entry Details</DialogTitle>
             <DialogDescription>
               {detailTarget
-                ? `${detailTarget.action} · ${formatDateTimeDMY(detailTarget.created_at)}`
+                ? `${formatAuditText(detailTarget.action)} · ${formatDateTimeDMY(detailTarget.created_at)}`
                 : ''}
             </DialogDescription>
           </DialogHeader>
@@ -367,17 +375,17 @@ export function AuditLogsPage() {
                   <dt className="font-medium text-slate-500">Module / Action</dt>
                   <dd className="mt-1 flex items-center gap-1.5">
                     <Badge variant="secondary" className="capitalize">
-                      {detailTarget.module}
+                      {formatAuditText(detailTarget.module)}
                     </Badge>
                     <Badge variant={getActionVariant(detailTarget.action)}>
-                      {detailTarget.action}
+                      {formatAuditText(detailTarget.action)}
                     </Badge>
                   </dd>
                 </div>
                 <div>
                   <dt className="font-medium text-slate-500">Entity</dt>
                   <dd className="mt-1 font-mono text-slate-800">
-                    {detailTarget.entity_type}
+                    {formatAuditText(detailTarget.entity_type)}
                     {detailTarget.entity_id ? ` · ${detailTarget.entity_id}` : ''}
                   </dd>
                 </div>

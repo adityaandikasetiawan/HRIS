@@ -1,3 +1,4 @@
+import * as XLSX from 'xlsx';
 import { ApiError } from './api-client';
 import type {
   ApiResponse,
@@ -7083,6 +7084,18 @@ export async function handleMockDownload(rawPath: string, fallbackFilename: stri
 }
 
 function triggerBrowserDownload(blob: Blob, filename: string) {
+  if (filename.endsWith('.xlsx') && blob.type.startsWith('text/csv') && typeof blob.text === 'function') {
+    void blob.text().then((csvText) => {
+      const workbook = XLSX.read(csvText, { type: 'string', raw: false });
+      const arrayBuf = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+      const excelBlob = new Blob([arrayBuf], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      triggerBrowserDownload(excelBlob, filename);
+    });
+    return;
+  }
+
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;

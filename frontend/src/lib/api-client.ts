@@ -4,12 +4,14 @@ import type { ApiErrorBody, ApiResponse } from '@/types/api';
 export class ApiError extends Error {
   status: number;
   code: string;
+  details?: unknown;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, details?: unknown) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -55,7 +57,12 @@ async function parseErrorResponse(res: Response): Promise<ApiError> {
   try {
     const json = (await res.json()) as ApiErrorBody;
     if (json?.error?.message) {
-      return new ApiError(res.status, json.error.code ?? 'API_ERROR', json.error.message);
+      return new ApiError(
+        res.status,
+        json.error.code ?? 'API_ERROR',
+        json.error.message,
+        (json.error as { details?: unknown }).details
+      );
     }
   } catch {
     // Non-JSON error body fallback
