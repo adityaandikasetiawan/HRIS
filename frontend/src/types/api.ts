@@ -128,6 +128,11 @@ export interface BranchItem {
   address: string | null;
   city: string | null;
   province: string | null;
+  division_id?: string | null;
+  division_code?: string | null;
+  division_name?: string | null;
+  head_of_branch_id?: string | null;
+  head_of_branch_name?: string | null;
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -175,6 +180,8 @@ export interface DivisionItem {
   division_code: string;
   division_name: string;
   description: string | null;
+  head_of_division_id?: string | null;
+  head_of_division_name?: string | null;
   is_active: boolean;
   created_at: string;
   updated_at: string;

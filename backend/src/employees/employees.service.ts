@@ -20,7 +20,7 @@ import {
 import { hashPassword } from '../common/password.util';
 import { parseSpreadsheetRows, rowsToExcelBuffer } from '../common/excel.util';
 import { DatabaseService } from '../database/database.service';
-import type { UpsertEmployeeDto } from './dto/employee.dto';
+import type { UpdateEmployeePlacementDto, UpsertEmployeeDto } from './dto/employee.dto';
 
 const EMPLOYEE_TEMPLATE_HEADERS = [
   'employee_number',
@@ -1392,6 +1392,133 @@ export class EmployeesService implements OnModuleInit, OnModuleDestroy {
         employment_status: dto.employment_status,
       },
     });
+  }
+
+  async updatePlacement(
+    id: string,
+    dto: UpdateEmployeePlacementDto,
+    actor: AuditActor
+  ) {
+    const existingRes = await this.db.query(
+      `SELECT id, branch_id, department_id, division_id, position_id, job_level_id,
+         direct_manager_id, employment_type, employment_status
+       FROM employees WHERE id = $1 LIMIT 1`,
+      [id]
+    );
+    const existing = existingRes.rows[0];
+    if (!existing) {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Employee not found' });
+    }
+    if (dto.direct_manager_id && dto.direct_manager_id === id) {
+      throw new BadRequestException({
+        code: 'INVALID_MANAGER',
+        message: 'Employee cannot report to themselves',
+      });
+    }
+
+    const effectiveDate = dto.effective_date || this.todayIso();
+    const reason = dto.reason?.trim() || 'Organization placement & reporting update';
+    const divisionId = dto.division_id || null;
+    const directManagerId = dto.direct_manager_id || null;
+
+    await this.db.withTransaction(async () => {
+      await this.db.query(
+        `UPDATE employees
+         SET branch_id = $1,
+             department_id = $2,
+             division_id = $3,
+             position_id = $4,
+             job_level_id = $5,
+             direct_manager_id = $6,
+             updated_at = NOW()
+         WHERE id = $7`,
+        [
+          dto.branch_id,
+          dto.department_id,
+          divisionId,
+          dto.position_id,
+          dto.job_level_id,
+          directManagerId,
+          id,
+        ]
+      );
+
+      await this.db.query(
+        `INSERT INTO employee_history (
+           employee_id, change_type, effective_date, previous_values, new_values,
+           branch_id, department_id, division_id, position_id, job_level_id, direct_manager_id,
+           employment_type, employment_status, reason, changed_by
+         )
+         VALUES ($1, 'PLACEMENT_UPDATE', $2::date, $3::jsonb, $4::jsonb, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+        [
+          id,
+          effectiveDate,
+          JSON.stringify({
+            branch_id: existing.branch_id,
+            department_id: existing.department_id,
+            division_id: existing.division_id,
+            position_id: existing.position_id,
+            job_level_id: existing.job_level_id,
+            direct_manager_id: existing.direct_manager_id,
+          }),
+          JSON.stringify({
+            branch_id: dto.branch_id,
+            department_id: dto.department_id,
+            division_id: divisionId,
+            position_id: dto.position_id,
+            job_level_id: dto.job_level_id,
+            direct_manager_id: directManagerId,
+          }),
+          dto.branch_id,
+          dto.department_id,
+          divisionId,
+          dto.position_id,
+          dto.job_level_id,
+          directManagerId,
+          existing.employment_type,
+          existing.employment_status,
+          reason,
+          actor.userId ?? null,
+        ]
+      );
+    });
+
+    await this.auditService.record({
+      actor,
+      module: 'employee',
+      action: 'UPDATE_EMPLOYEE_PLACEMENT',
+      entity_type: 'employee',
+      entity_id: id,
+      previous_value: {
+        branch_id: existing.branch_id,
+        department_id: existing.department_id,
+        division_id: existing.division_id,
+        position_id: existing.position_id,
+        job_level_id: existing.job_level_id,
+        direct_manager_id: existing.direct_manager_id,
+      },
+      new_value: {
+        branch_id: dto.branch_id,
+        department_id: dto.department_id,
+        division_id: divisionId,
+        position_id: dto.position_id,
+        job_level_id: dto.job_level_id,
+        direct_manager_id: directManagerId,
+      },
+    });
+
+    return {
+      success: true,
+      data: {
+        id,
+        branch_id: dto.branch_id,
+        department_id: dto.department_id,
+        division_id: divisionId,
+        position_id: dto.position_id,
+        job_level_id: dto.job_level_id,
+        direct_manager_id: directManagerId,
+      },
+    };
   }
 
   private async replaceRelatedLists(employeeId: string, dto: Partial<UpsertEmployeeDto>) {

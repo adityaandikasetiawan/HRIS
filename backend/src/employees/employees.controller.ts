@@ -23,6 +23,7 @@ import { PermissionGuard, RequirePermission } from '../auth/permission.guard';
 import {
   BulkImportEmployeesDto,
   RejectChangeRequestDto,
+  UpdateEmployeePlacementDto,
   UpdateEmployeeStatusDto,
   UpsertEmployeeDto,
 } from './dto/employee.dto';
@@ -193,6 +194,16 @@ export class EmployeesController {
     @Req() req: AuthenticatedRequest
   ) {
     return this.employeesService.updateStatus(id, dto.is_active, extractActor(req));
+  }
+
+  @Patch(':id/placement')
+  @RequirePermission('employee.update')
+  updatePlacement(
+    @Param('id') id: string,
+    @Body() dto: UpdateEmployeePlacementDto,
+    @Req() req: AuthenticatedRequest
+  ) {
+    return this.employeesService.updatePlacement(id, dto, extractActor(req));
   }
 
   @Get(':id/history')

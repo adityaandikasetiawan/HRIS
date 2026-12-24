@@ -18,6 +18,7 @@ export interface OrgListQuery {
   sort_dir?: string;
   is_active?: string;
   department_id?: string;
+  division_id?: string;
   job_level_id?: string;
 }
 
@@ -82,26 +83,31 @@ export class OrganizationService {
     if (search) {
       values.push(`%${search}%`);
       conditions.push(
-        `(branch_code ILIKE $${values.length} OR branch_name ILIKE $${values.length} OR COALESCE(city, '') ILIKE $${values.length})`
+        `(b.branch_code ILIKE $${values.length} OR b.branch_name ILIKE $${values.length} OR COALESCE(b.city, '') ILIKE $${values.length})`
       );
     }
     if (isActive !== null) {
       values.push(isActive);
-      conditions.push(`is_active = $${values.length}`);
+      conditions.push(`b.is_active = $${values.length}`);
+    }
+    if (q.division_id) {
+      values.push(q.division_id);
+      conditions.push(`b.division_id = $${values.length}`);
     }
 
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     const sortMap: Record<string, string> = {
-      branch_code: 'branch_code',
-      branch_name: 'branch_name',
-      city: 'city',
-      is_active: 'is_active',
-      created_at: 'created_at',
+      branch_code: 'b.branch_code',
+      branch_name: 'b.branch_name',
+      division_name: 'dv.division_name',
+      city: 'b.city',
+      is_active: 'b.is_active',
+      created_at: 'b.created_at',
     };
-    const orderCol = sortMap[q.sort_by ?? 'branch_code'] ?? 'branch_code';
+    const orderCol = sortMap[q.sort_by ?? 'branch_code'] ?? 'b.branch_code';
 
     const countRes = await this.db.query<{ total: string }>(
-      `SELECT COUNT(*)::text AS total FROM branches ${where}`,
+      `SELECT COUNT(*)::text AS total FROM branches b ${where}`,
       values
     );
     const total = Number(countRes.rows[0]?.total ?? 0);
@@ -109,8 +115,27 @@ export class OrganizationService {
     const offset = (meta.page - 1) * perPage;
 
     const rowsRes = await this.db.query(
-      `SELECT id, branch_code, branch_name, address, city, province, is_active, created_at, updated_at
-       FROM branches ${where}
+      `SELECT
+         b.id,
+         b.branch_code,
+         b.branch_name,
+         b.address,
+         b.city,
+         b.province,
+         b.division_id,
+         dv.division_code,
+         dv.division_name,
+         b.head_of_branch_id,
+         COALESCE(
+           (SELECT e.full_name FROM employees e WHERE e.id = b.head_of_branch_id LIMIT 1),
+           (SELECT u.full_name FROM users u WHERE u.employee_id = b.head_of_branch_id OR u.id = b.head_of_branch_id LIMIT 1)
+         ) AS head_of_branch_name,
+         b.is_active,
+         b.created_at,
+         b.updated_at
+       FROM branches b
+       LEFT JOIN divisions dv ON dv.id = b.division_id
+       ${where}
        ORDER BY ${orderCol} ${sortDir}
        LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
       [...values, perPage, offset]
@@ -119,13 +144,41 @@ export class OrganizationService {
     return { success: true, data: rowsRes.rows, meta };
   }
 
+  private async getBranchRow(id: string) {
+    const res = await this.db.query(
+      `SELECT
+         b.id,
+         b.branch_code,
+         b.branch_name,
+         b.address,
+         b.city,
+         b.province,
+         b.division_id,
+         dv.division_code,
+         dv.division_name,
+         b.head_of_branch_id,
+         COALESCE(
+           (SELECT e.full_name FROM employees e WHERE e.id = b.head_of_branch_id LIMIT 1),
+           (SELECT u.full_name FROM users u WHERE u.employee_id = b.head_of_branch_id OR u.id = b.head_of_branch_id LIMIT 1)
+         ) AS head_of_branch_name,
+         b.is_active,
+         b.created_at,
+         b.updated_at
+       FROM branches b
+       LEFT JOIN divisions dv ON dv.id = b.division_id
+       WHERE b.id = $1
+       LIMIT 1`,
+      [id]
+    );
+    return res.rows[0];
+  }
+
   async createBranch(dto: UpsertBranchDto, actor?: AuditActor) {
     const code = await this.ensureUniqueCode('branches', 'branch_code', dto.branch_code);
     const id = randomUUID();
-    const res = await this.db.query(
-      `INSERT INTO branches (id, branch_code, branch_name, address, city, province, is_active)
-       VALUES ($1, $2, $3, $4, $5, $6, TRUE)
-       RETURNING id, branch_code, branch_name, address, city, province, is_active, created_at, updated_at`,
+    await this.db.query(
+      `INSERT INTO branches (id, branch_code, branch_name, address, city, province, division_id, head_of_branch_id, is_active)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE)`,
       [
         id,
         code,
@@ -133,9 +186,11 @@ export class OrganizationService {
         dto.address?.trim() || null,
         dto.city?.trim() || null,
         dto.province?.trim() || null,
+        dto.division_id || null,
+        dto.head_of_branch_id || null,
       ]
     );
-    const created = res.rows[0];
+    const created = await this.getBranchRow(id);
     await this.audit.record({
       actor,
       action: 'CREATE_BRANCH',
@@ -149,31 +204,28 @@ export class OrganizationService {
   }
 
   async updateBranch(id: string, dto: UpsertBranchDto, actor?: AuditActor) {
-    const prevRes = await this.db.query(
-      'SELECT id, branch_code, branch_name, address, city, province, is_active FROM branches WHERE id = $1 LIMIT 1',
-      [id]
-    );
-    const previous = prevRes.rows[0];
+    const previous = await this.getBranchRow(id);
     if (!previous) {
       throw new NotFoundException({ code: 'NOT_FOUND', message: 'Branch not found' });
     }
 
     const code = await this.ensureUniqueCode('branches', 'branch_code', dto.branch_code, id);
-    const res = await this.db.query(
+    await this.db.query(
       `UPDATE branches
-       SET branch_code = $1, branch_name = $2, address = $3, city = $4, province = $5, updated_at = NOW()
-       WHERE id = $6
-       RETURNING id, branch_code, branch_name, address, city, province, is_active, created_at, updated_at`,
+       SET branch_code = $1, branch_name = $2, address = $3, city = $4, province = $5, division_id = $6, head_of_branch_id = $7, updated_at = NOW()
+       WHERE id = $8`,
       [
         code,
         dto.branch_name.trim(),
         dto.address?.trim() || null,
         dto.city?.trim() || null,
         dto.province?.trim() || null,
+        dto.division_id || null,
+        dto.head_of_branch_id || null,
         id,
       ]
     );
-    const updated = res.rows[0];
+    const updated = await this.getBranchRow(id);
     await this.audit.record({
       actor,
       action: 'UPDATE_BRANCH',
@@ -276,11 +328,9 @@ export class OrganizationService {
          d.department_name,
          d.description,
          d.head_of_department_id,
-         (
-           SELECT u.full_name
-           FROM users u
-           WHERE u.employee_id = d.head_of_department_id OR u.id = d.head_of_department_id
-           LIMIT 1
+         COALESCE(
+           (SELECT e.full_name FROM employees e WHERE e.id = d.head_of_department_id LIMIT 1),
+           (SELECT u.full_name FROM users u WHERE u.employee_id = d.head_of_department_id OR u.id = d.head_of_department_id LIMIT 1)
          ) AS head_of_department_name,
          d.is_active,
          d.created_at,
@@ -298,7 +348,10 @@ export class OrganizationService {
   private async getDepartmentRow(id: string) {
     const res = await this.db.query(
       `SELECT d.id, d.department_code, d.department_name, d.description, d.head_of_department_id,
-         (SELECT u.full_name FROM users u WHERE u.employee_id = d.head_of_department_id OR u.id = d.head_of_department_id LIMIT 1) AS head_of_department_name,
+         COALESCE(
+           (SELECT e.full_name FROM employees e WHERE e.id = d.head_of_department_id LIMIT 1),
+           (SELECT u.full_name FROM users u WHERE u.employee_id = d.head_of_department_id OR u.id = d.head_of_department_id LIMIT 1)
+         ) AS head_of_department_name,
          d.is_active, d.created_at, d.updated_at
        FROM departments d WHERE d.id = $1`,
       [id]
@@ -467,6 +520,11 @@ export class OrganizationService {
          dv.division_code,
          dv.division_name,
          dv.description,
+         dv.head_of_division_id,
+         COALESCE(
+           (SELECT e.full_name FROM employees e WHERE e.id = dv.head_of_division_id LIMIT 1),
+           (SELECT u.full_name FROM users u WHERE u.employee_id = dv.head_of_division_id OR u.id = dv.head_of_division_id LIMIT 1)
+         ) AS head_of_division_name,
          dv.is_active,
          dv.created_at,
          dv.updated_at
@@ -484,7 +542,13 @@ export class OrganizationService {
   private async getDivisionRow(id: string) {
     const res = await this.db.query(
       `SELECT dv.id, dv.department_id, d.department_code, d.department_name,
-         dv.division_code, dv.division_name, dv.description, dv.is_active, dv.created_at, dv.updated_at
+         dv.division_code, dv.division_name, dv.description,
+         dv.head_of_division_id,
+         COALESCE(
+           (SELECT e.full_name FROM employees e WHERE e.id = dv.head_of_division_id LIMIT 1),
+           (SELECT u.full_name FROM users u WHERE u.employee_id = dv.head_of_division_id OR u.id = dv.head_of_division_id LIMIT 1)
+         ) AS head_of_division_name,
+         dv.is_active, dv.created_at, dv.updated_at
        FROM divisions dv JOIN departments d ON d.id = dv.department_id WHERE dv.id = $1`,
       [id]
     );
@@ -501,9 +565,16 @@ export class OrganizationService {
     const code = await this.ensureUniqueCode('divisions', 'division_code', dto.division_code);
     const id = randomUUID();
     await this.db.query(
-      `INSERT INTO divisions (id, department_id, division_code, division_name, description, is_active)
-       VALUES ($1, $2, $3, $4, $5, TRUE)`,
-      [id, dto.department_id, code, dto.division_name.trim(), dto.description?.trim() || null]
+      `INSERT INTO divisions (id, department_id, division_code, division_name, description, head_of_division_id, is_active)
+       VALUES ($1, $2, $3, $4, $5, $6, TRUE)`,
+      [
+        id,
+        dto.department_id,
+        code,
+        dto.division_name.trim(),
+        dto.description?.trim() || null,
+        dto.head_of_division_id || null,
+      ]
     );
     const created = await this.getDivisionRow(id);
     await this.audit.record({
@@ -526,9 +597,16 @@ export class OrganizationService {
     const code = await this.ensureUniqueCode('divisions', 'division_code', dto.division_code, id);
     await this.db.query(
       `UPDATE divisions
-       SET department_id = $1, division_code = $2, division_name = $3, description = $4, updated_at = NOW()
-       WHERE id = $5`,
-      [dto.department_id, code, dto.division_name.trim(), dto.description?.trim() || null, id]
+       SET department_id = $1, division_code = $2, division_name = $3, description = $4, head_of_division_id = $5, updated_at = NOW()
+       WHERE id = $6`,
+      [
+        dto.department_id,
+        code,
+        dto.division_name.trim(),
+        dto.description?.trim() || null,
+        dto.head_of_division_id || null,
+        id,
+      ]
     );
     const updated = await this.getDivisionRow(id);
     await this.audit.record({
