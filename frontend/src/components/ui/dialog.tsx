@@ -3,7 +3,20 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-export const Dialog = DialogPrimitive.Root;
+export function Dialog({
+  open,
+  onOpenChange,
+  ...props
+}: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Root>) {
+  React.useEffect(() => {
+    if (!open || !onOpenChange) return;
+    const onSwalOpen = () => onOpenChange(false);
+    window.addEventListener('hris:swal-open', onSwalOpen);
+    return () => window.removeEventListener('hris:swal-open', onSwalOpen);
+  }, [open, onOpenChange]);
+
+  return <DialogPrimitive.Root open={open} onOpenChange={onOpenChange} {...props} />;
+}
 export const DialogTrigger = DialogPrimitive.Trigger;
 export const DialogClose = DialogPrimitive.Close;
 

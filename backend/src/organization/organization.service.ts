@@ -265,6 +265,23 @@ export class OrganizationService {
     return { success: true, data: updated };
   }
 
+  private async ensureNoEmployeesLinked(
+    column: 'branch_id' | 'department_id' | 'division_id' | 'position_id' | 'job_level_id',
+    id: string,
+    entityName: string
+  ) {
+    const empRef = await this.db.query<{ id: string }>(
+      `SELECT id FROM employees WHERE ${column} = $1 LIMIT 1`,
+      [id]
+    );
+    if (empRef.rows.length > 0) {
+      throw new ConflictException({
+        code: 'REFERENTIAL_INTEGRITY',
+        message: `Cannot delete ${entityName} because it is still assigned to employees`,
+      });
+    }
+  }
+
   async deleteBranch(id: string, actor?: AuditActor) {
     const prevRes = await this.db.query(
       'SELECT id, branch_code, branch_name, city FROM branches WHERE id = $1 LIMIT 1',
@@ -274,6 +291,7 @@ export class OrganizationService {
     if (!previous) {
       throw new NotFoundException({ code: 'NOT_FOUND', message: 'Branch not found' });
     }
+    await this.ensureNoEmployeesLinked('branch_id', id, 'branch');
     await this.db.query('DELETE FROM branches WHERE id = $1', [id]);
     await this.audit.record({
       actor,
@@ -459,6 +477,7 @@ export class OrganizationService {
         message: 'Cannot delete department because it has linked divisions',
       });
     }
+    await this.ensureNoEmployeesLinked('department_id', id, 'department');
     await this.db.query('DELETE FROM departments WHERE id = $1', [id]);
     await this.audit.record({
       actor,
@@ -648,6 +667,17 @@ export class OrganizationService {
     if (!previous) {
       throw new NotFoundException({ code: 'NOT_FOUND', message: 'Division not found' });
     }
+    const branchRef = await this.db.query<{ id: string }>(
+      'SELECT id FROM branches WHERE division_id = $1 LIMIT 1',
+      [id]
+    );
+    if (branchRef.rows.length > 0) {
+      throw new ConflictException({
+        code: 'REFERENTIAL_INTEGRITY',
+        message: 'Cannot delete division because it has linked branches',
+      });
+    }
+    await this.ensureNoEmployeesLinked('division_id', id, 'division');
     await this.db.query('DELETE FROM divisions WHERE id = $1', [id]);
     await this.audit.record({
       actor,
@@ -805,6 +835,7 @@ export class OrganizationService {
         message: 'Cannot delete job level because it is referenced by positions',
       });
     }
+    await this.ensureNoEmployeesLinked('job_level_id', id, 'job level');
     await this.db.query('DELETE FROM job_levels WHERE id = $1', [id]);
     await this.audit.record({
       actor,
@@ -969,6 +1000,7 @@ export class OrganizationService {
     if (!previous) {
       throw new NotFoundException({ code: 'NOT_FOUND', message: 'Position not found' });
     }
+    await this.ensureNoEmployeesLinked('position_id', id, 'position');
     await this.db.query('DELETE FROM positions WHERE id = $1', [id]);
     await this.audit.record({
       actor,
