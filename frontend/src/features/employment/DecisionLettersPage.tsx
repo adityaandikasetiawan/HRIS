@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { Eye, Lock, Plus, Printer, Settings2 } from 'lucide-react';
 import { useAuth } from '@/app/auth-context';
 import { apiRequest, ApiError, buildQueryString } from '@/lib/api-client';
-import { formatDateDMY } from '@/lib/utils';
+import { formatDateDMY, formatEmbeddedDatesDMY } from '@/lib/utils';
 import type {
   DecisionLetterFormatConfig,
   DecisionLetterItem,
@@ -14,7 +14,9 @@ import type {
   EmployeeListItem,
 } from '@/types/api';
 import {
+  ActionMenu,
   DataTable,
+  DatePicker,
   EmptyState,
   ErrorState,
   FilterPanel,
@@ -39,6 +41,252 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function printFormalDecisionLetter(sk: DecisionLetterItem): void {
+  const typeLabel =
+    LETTER_TYPE_OPTIONS.find((o) => o.value === sk.letter_type)?.label ?? sk.letter_type;
+  const html = `<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(sk.sk_number)} - ${escapeHtml(sk.title)}</title>
+  <style>
+    @page { size: A4 portrait; margin: 0; }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      font-family: 'Times New Roman', Times, serif;
+      color: #0f172a;
+      padding: 22mm 25mm;
+      font-size: 12pt;
+      line-height: 1.6;
+    }
+    .letterhead {
+      text-align: center;
+      border-bottom: 3px double #0f172a;
+      padding-bottom: 12px;
+      margin-bottom: 24px;
+    }
+    .company-name {
+      font-size: 14pt;
+      font-weight: 700;
+      letter-spacing: 1.2px;
+      text-transform: uppercase;
+    }
+    .company-sub {
+      font-size: 10pt;
+      color: #334155;
+      margin-top: 2px;
+    }
+    .doc-heading {
+      text-align: center;
+      margin-bottom: 24px;
+    }
+    .doc-type {
+      font-size: 13pt;
+      font-weight: 700;
+      text-decoration: underline;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+    }
+    .doc-number {
+      font-size: 11pt;
+      font-weight: 600;
+      margin-top: 4px;
+    }
+    .doc-subject {
+      font-size: 11.5pt;
+      font-weight: 700;
+      margin-top: 10px;
+    }
+    .intro {
+      margin-bottom: 16px;
+      text-align: justify;
+    }
+    .meta-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 14px 0 20px;
+    }
+    .meta-table td {
+      padding: 5px 4px;
+      vertical-align: top;
+      font-size: 11.5pt;
+    }
+    .meta-table td.label {
+      width: 185px;
+      color: #1e293b;
+    }
+    .meta-table td.colon {
+      width: 18px;
+      text-align: center;
+    }
+    .meta-table td.value {
+      font-weight: 600;
+    }
+    .decision-box {
+      margin: 18px 0 24px;
+    }
+    .decision-title {
+      font-weight: 700;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+    .decision-body {
+      text-align: justify;
+      white-space: pre-line;
+      border-left: 2px solid #cbd5e1;
+      padding-left: 14px;
+    }
+    .closing {
+      margin-top: 18px;
+      text-align: justify;
+    }
+    .signature-wrap {
+      margin-top: 44px;
+      display: flex;
+      justify-content: flex-end;
+    }
+    .signature-block {
+      width: 260px;
+      text-align: left;
+    }
+    .signature-date {
+      margin-bottom: 6px;
+    }
+    .signature-role {
+      font-weight: 600;
+    }
+    .signature-space {
+      height: 72px;
+    }
+    .signature-name {
+      font-weight: 700;
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+  <div class="letterhead">
+    <div class="company-name">MANAJEMEN SUMBER DAYA MANUSIA</div>
+    <div class="company-sub">Dokumen Resmi Kepegawaian · Enterprise HRIS</div>
+  </div>
+
+  <div class="doc-heading">
+    <div class="doc-type">SURAT KEPUTUSAN</div>
+    <div class="doc-number">Nomor: ${escapeHtml(sk.sk_number)}</div>
+    <div class="doc-subject">${escapeHtml(sk.title)}</div>
+  </div>
+
+  <p class="intro">
+    Berdasarkan evaluasi dan kebutuhan organisasi perusahaan, Manajemen dengan ini menetapkan keputusan kepegawaian terhadap karyawan berikut:
+  </p>
+
+  <table class="meta-table">
+    <tr>
+      <td class="label">Nama Karyawan</td>
+      <td class="colon">:</td>
+      <td class="value">${escapeHtml(sk.employee_name)}</td>
+    </tr>
+    <tr>
+      <td class="label">Nomor Induk Pegawai</td>
+      <td class="colon">:</td>
+      <td class="value">${escapeHtml(sk.employee_number)}</td>
+    </tr>
+    <tr>
+      <td class="label">Departemen</td>
+      <td class="colon">:</td>
+      <td class="value">${escapeHtml(sk.department_name)}</td>
+    </tr>
+    <tr>
+      <td class="label">Jabatan</td>
+      <td class="colon">:</td>
+      <td class="value">${escapeHtml(sk.position_name)}</td>
+    </tr>
+    <tr>
+      <td class="label">Jenis Keputusan</td>
+      <td class="colon">:</td>
+      <td class="value">${escapeHtml(typeLabel)}</td>
+    </tr>
+    <tr>
+      <td class="label">Tanggal Efektif</td>
+      <td class="colon">:</td>
+      <td class="value">${escapeHtml(formatDateDMY(sk.effective_date))}</td>
+    </tr>
+    ${
+      sk.source_reference
+        ? `<tr>
+      <td class="label">Referensi Dokumen</td>
+      <td class="colon">:</td>
+      <td class="value">${escapeHtml(sk.source_reference)}</td>
+    </tr>`
+        : ''
+    }
+  </table>
+
+  <div class="decision-box">
+    <div class="decision-title">Memutuskan / Menetapkan:</div>
+    <div class="decision-body">${escapeHtml(formatEmbeddedDatesDMY(sk.summary))}</div>
+  </div>
+
+  <p class="closing">
+    Demikian Surat Keputusan ini diterbitkan untuk dapat dilaksanakan sebagaimana mestinya dan berlaku terhitung sejak tanggal efektif tersebut di atas.
+  </p>
+
+  <div class="signature-wrap">
+    <div class="signature-block">
+      <div class="signature-date">Ditetapkan pada tanggal ${escapeHtml(formatDateDMY(sk.issued_date))}</div>
+      <div class="signature-role">${escapeHtml(sk.signatory_title)}</div>
+      <div class="signature-space"></div>
+      <div class="signature-name">${escapeHtml(sk.signatory_name)}</div>
+    </div>
+  </div>
+</body>
+</html>`;
+
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  document.body.appendChild(iframe);
+
+  const win = iframe.contentWindow;
+  const doc = win?.document;
+  if (!win || !doc) {
+    iframe.remove();
+    return;
+  }
+
+  doc.open();
+  doc.write(html);
+  doc.close();
+
+  const cleanup = () => {
+    setTimeout(() => {
+      iframe.remove();
+    }, 500);
+  };
+
+  win.onafterprint = cleanup;
+  win.focus();
+  win.print();
+  setTimeout(cleanup, 3000);
+}
 
 const LETTER_TYPE_OPTIONS: Array<{ label: string; value: DecisionLetterType }> = [
   { label: 'Kontrak Kerja', value: 'CONTRACT' },
@@ -225,10 +473,16 @@ export default function DecisionLettersPage() {
       header: 'Aksi',
       className: 'text-right',
       render: (row) => (
-        <Button variant="outline" size="sm" onClick={() => setPreviewSk(row)}>
-          <Eye className="h-3.5 w-3.5" />
-          Pratinjau SK
-        </Button>
+        <ActionMenu
+          ariaLabel={`Aksi ${row.sk_number}`}
+          items={[
+            {
+              label: 'Pratinjau SK',
+              icon: <Eye className="h-3.5 w-3.5" />,
+              onClick: () => setPreviewSk(row),
+            },
+          ]}
+        />
       ),
     },
   ];
@@ -407,9 +661,18 @@ export default function DecisionLettersPage() {
               <FormField
                 label="Tanggal Efektif"
                 required
+                htmlFor="sk-effective-date"
                 error={form.formState.errors.effective_date?.message}
               >
-                <Input type="date" {...form.register('effective_date')} />
+                <DatePicker
+                  id="sk-effective-date"
+                  value={form.watch('effective_date') ?? ''}
+                  onChange={(val) =>
+                    form.setValue('effective_date', val, { shouldValidate: true })
+                  }
+                  placeholder="Pilih tanggal efektif"
+                  allowClear
+                />
               </FormField>
             </div>
 
@@ -545,7 +808,7 @@ export default function DecisionLettersPage() {
                 </div>
               </dl>
               <div className="rounded-lg bg-slate-50 p-3 text-xs leading-relaxed text-slate-700">
-                {previewSk.summary}
+                {formatEmbeddedDatesDMY(previewSk.summary)}
               </div>
               <div className="flex items-end justify-between pt-4 text-xs">
                 <div className="text-slate-500">
@@ -562,7 +825,11 @@ export default function DecisionLettersPage() {
             <Button variant="outline" onClick={() => setPreviewSk(null)}>
               Tutup
             </Button>
-            <Button onClick={() => window.print()}>
+            <Button
+              onClick={() => {
+                if (previewSk) printFormalDecisionLetter(previewSk);
+              }}
+            >
               <Printer className="h-4 w-4" />
               Cetak SK
             </Button>

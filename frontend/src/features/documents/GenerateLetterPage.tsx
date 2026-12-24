@@ -91,8 +91,8 @@ export default function GenerateLetterPage() {
       employee_number: selectedEmployee?.employee_number ?? '[NIK]',
       department_name: selectedEmployee?.department_name ?? '[Departemen]',
       position_name: selectedEmployee?.position_name ?? '[Jabatan]',
-      effective_date: effectiveDate || today,
-      issued_date: today,
+      effective_date: formatDateDMY(effectiveDate || today),
+      issued_date: formatDateDMY(today),
       ...customValues,
     };
     return selectedTemplate.body_template.replace(

@@ -8,6 +8,7 @@ import {
   RefreshCw,
   Scale,
   Settings2,
+  User,
 } from 'lucide-react';
 import { useAuth } from '@/app/auth-context';
 import { apiRequest, ApiError, buildQueryString } from '@/lib/api-client';
@@ -21,7 +22,9 @@ import type {
   RegulatoryParameter,
 } from '@/types/api';
 import {
+  ActionMenu,
   DataTable,
+  DatePicker,
   EmptyState,
   ErrorState,
   FilterPanel,
@@ -267,19 +270,22 @@ export default function EmploymentContractsPage() {
       header: 'Aksi',
       className: 'text-right',
       render: (row) => (
-        <div className="flex items-center justify-end gap-1.5">
-          {canManageContracts && (row.status === 'ACTIVE' || row.status === 'EXPIRING') ? (
-            <Button variant="outline" size="sm" asChild>
-              <Link to={`/employment/contracts/${row.id}/renew`}>
-                <RefreshCw className="h-3.5 w-3.5" />
-                Perpanjang
-              </Link>
-            </Button>
-          ) : null}
-          <Button variant="ghost" size="sm" asChild>
-            <Link to={`/employees/${row.employee_id}`}>Profil</Link>
-          </Button>
-        </div>
+        <ActionMenu
+          ariaLabel={`Aksi ${row.contract_number}`}
+          items={[
+            {
+              label: 'Perpanjang',
+              icon: <RefreshCw className="h-3.5 w-3.5" />,
+              to: `/employment/contracts/${row.id}/renew`,
+              hidden: !(canManageContracts && (row.status === 'ACTIVE' || row.status === 'EXPIRING')),
+            },
+            {
+              label: 'Profil',
+              icon: <User className="h-3.5 w-3.5" />,
+              to: `/employees/${row.employee_id}`,
+            },
+          ]}
+        />
       ),
     },
   ];
@@ -318,25 +324,25 @@ export default function EmploymentContractsPage() {
       {/* Policy & Summary strip */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
-          <CardContent className="p-4">
+          <CardContent className="p-4 pt-5 sm:p-5 sm:pt-5">
             <div className="text-xs font-medium text-slate-500">Kontrak Aktif (Halaman Ini)</div>
             <div className="mt-1 text-2xl font-bold tabular-nums text-slate-900">{activeCount}</div>
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="p-4">
+          <CardContent className="p-4 pt-5 sm:p-5 sm:pt-5">
             <div className="text-xs font-medium text-slate-500">Akan Berakhir (≤ 90 Hari)</div>
             <div className="mt-1 text-2xl font-bold tabular-nums text-amber-600">{expiringCount}</div>
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="p-4">
+          <CardContent className="p-4 pt-5 sm:p-5 sm:pt-5">
             <div className="text-xs font-medium text-slate-500">Total PKWT</div>
             <div className="mt-1 text-2xl font-bold tabular-nums text-blue-700">{pkwtCount}</div>
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="p-4">
+          <CardContent className="p-4 pt-5 sm:p-5 sm:pt-5">
             <div className="flex items-center justify-between text-xs font-medium text-slate-500">
               <span>Versi Aturan Aktif</span>
               <Scale className="h-3.5 w-3.5 text-indigo-600" />
@@ -459,11 +465,12 @@ export default function EmploymentContractsPage() {
                   placeholder="v2026.3"
                 />
               </FormField>
-              <FormField label="Tanggal Efektif" required>
-                <Input
-                  type="date"
+              <FormField label="Tanggal Efektif" required htmlFor="policy-effective-date">
+                <DatePicker
+                  id="policy-effective-date"
                   value={policyEffectiveDate}
-                  onChange={(e) => setPolicyEffectiveDate(e.target.value)}
+                  onChange={setPolicyEffectiveDate}
+                  placeholder="Pilih tanggal efektif"
                 />
               </FormField>
             </div>
@@ -538,21 +545,24 @@ export default function EmploymentContractsPage() {
                           />
                         </td>
                         <td className="px-3 py-2">
-                          <select
-                            aria-label={`Mode penegakan ${rule.contract_type}`}
-                            className="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-900"
+                          <SearchableSelect
+                            ariaLabel={`Mode penegakan ${rule.contract_type}`}
                             value={rule.enforcement_mode}
-                            onChange={(e) =>
+                            onChange={(val) =>
                               updateRuleField(
                                 idx,
                                 'enforcement_mode',
-                                e.target.value as PolicyEnforcementMode
+                                val as PolicyEnforcementMode
                               )
                             }
-                          >
-                            <option value="WARN">Peringatan (WARN)</option>
-                            <option value="BLOCK">Blokir (BLOCK)</option>
-                          </select>
+                            placeholder="Pilih mode..."
+                            searchPlaceholder="Cari mode..."
+                            className="min-w-[165px]"
+                            options={[
+                              { value: 'WARN', label: 'Peringatan (WARN)' },
+                              { value: 'BLOCK', label: 'Blokir (BLOCK)' },
+                            ]}
+                          />
                         </td>
                       </tr>
                     ))}

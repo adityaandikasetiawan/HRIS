@@ -9,6 +9,7 @@ import {
 import { randomUUID } from 'crypto';
 import { type AuditActor, AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser, DataScope } from '../auth/auth.types';
+import { formatDateDMY, toDateStr, toIso } from '../common/date.util';
 import { DatabaseService } from '../database/database.service';
 import type {
   CreateDocumentCategoryDto,
@@ -39,17 +40,6 @@ export interface LetterListQuery {
 export interface ExpiringQuery {
   days?: string;
   category_id?: string;
-}
-
-function toDateStr(val: Date | string | null | undefined): string | null {
-  if (!val) return null;
-  if (val instanceof Date) return val.toISOString().slice(0, 10);
-  return String(val).slice(0, 10);
-}
-
-function toIso(val: Date | string | null | undefined): string | null {
-  if (!val) return null;
-  return val instanceof Date ? val.toISOString() : new Date(val).toISOString();
 }
 
 function extractTemplatePlaceholders(bodyTemplate: string): string[] {
@@ -652,8 +642,8 @@ export class DocumentsService {
       employee_number: String(emp.employee_number),
       department_name: String(emp.department_name),
       position_name: String(emp.position_name),
-      effective_date: dto.effective_date || issuedDate,
-      issued_date: issuedDate,
+      effective_date: formatDateDMY(dto.effective_date || issuedDate),
+      issued_date: formatDateDMY(issuedDate),
       ...(dto.custom_values ?? {}),
     };
 

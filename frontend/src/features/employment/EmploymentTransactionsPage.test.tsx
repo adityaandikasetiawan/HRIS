@@ -128,7 +128,8 @@ describe('EmploymentTransactionsPage (SCR-HR03-03)', () => {
     });
 
     renderPage();
-    const approveBtn = await screen.findByRole('button', { name: /Setujui/i });
+    await user.click(await screen.findByRole('button', { name: 'Aksi TRX-EMP-0001' }));
+    const approveBtn = await screen.findByRole('menuitem', { name: /Setujui/i });
     await user.click(approveBtn);
 
     expect(
