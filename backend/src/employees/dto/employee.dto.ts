@@ -262,3 +262,33 @@ export class RejectChangeRequestDto {
   @IsString()
   rejection_reason?: string;
 }
+
+export class UpdateEmployeePlacementDto {
+  @IsUUID()
+  branch_id!: string;
+
+  @IsUUID()
+  department_id!: string;
+
+  @IsOptional()
+  @IsUUID()
+  division_id?: string | null;
+
+  @IsUUID()
+  position_id!: string;
+
+  @IsUUID()
+  job_level_id!: string;
+
+  @IsOptional()
+  @IsUUID()
+  direct_manager_id?: string | null;
+
+  @IsOptional()
+  @IsString()
+  effective_date?: string | null;
+
+  @IsOptional()
+  @IsString()
+  reason?: string | null;
+}

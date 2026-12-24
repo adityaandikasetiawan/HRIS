@@ -252,10 +252,11 @@ describe('HRS-78 Organization Structure & Placement pages', () => {
     renderWithProviders(<OrgPlacementPage />);
 
     expect(await screen.findByText('Siti Rahma')).toBeInTheDocument();
-    const editButtons = screen.getAllByRole('button', { name: /edit placement/i });
-    expect(editButtons.length).toBe(2);
+    const actionButtons = screen.getAllByRole('button', { name: /actions for/i });
+    expect(actionButtons.length).toBe(2);
 
-    await user.click(editButtons[1]!);
+    await user.click(actionButtons[1]!);
+    await user.click(await screen.findByRole('menuitem', { name: /edit placement/i }));
     expect(await screen.findByText('Update Placement & Direct Manager')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /save placement/i }));
@@ -286,7 +287,7 @@ describe('HRS-78 Organization Structure & Placement pages', () => {
 
     expect(await screen.findByText('Budi Santoso')).toBeInTheDocument();
     expect(screen.getByText('Read-only')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /edit placement/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /actions for/i })).not.toBeInTheDocument();
   });
 
   it('renders Company Profile placeholder in BranchesPage, hides Actions column for read-only users, and handles Empty/Error states', async () => {

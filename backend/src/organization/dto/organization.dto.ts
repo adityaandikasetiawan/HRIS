@@ -21,6 +21,13 @@ export class UpsertBranchDto {
   @IsOptional()
   @IsString()
   province?: string | null;
+
+  @IsUUID(undefined, { message: 'Division is required' })
+  division_id!: string;
+
+  @IsOptional()
+  @IsUUID()
+  head_of_branch_id?: string | null;
 }
 
 export class UpsertDepartmentDto {
@@ -56,6 +63,10 @@ export class UpsertDivisionDto {
   @IsOptional()
   @IsString()
   description?: string | null;
+
+  @IsOptional()
+  @IsUUID()
+  head_of_division_id?: string | null;
 }
 
 export class UpsertJobLevelDto {
@@ -92,6 +103,10 @@ export class UpsertPositionDto {
   @IsOptional()
   @IsString()
   description?: string | null;
+
+  @IsOptional()
+  @IsUUID()
+  head_of_division_id?: string | null;
 }
 
 export class UpdateOrgStatusDto {

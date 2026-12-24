@@ -103,7 +103,8 @@ export function OrgStructurePage() {
           const searchOk =
             !q ||
             dv.division_name.toLowerCase().includes(q) ||
-            dv.division_code.toLowerCase().includes(q);
+            dv.division_code.toLowerCase().includes(q) ||
+            (dv.head_of_division_name ?? '').toLowerCase().includes(q);
           return statusOk && searchOk;
         });
 
@@ -127,7 +128,8 @@ export function OrgStructurePage() {
           return (
             deptMatched ||
             dv.division_name.toLowerCase().includes(q) ||
-            dv.division_code.toLowerCase().includes(q)
+            dv.division_code.toLowerCase().includes(q) ||
+            (dv.head_of_division_name ?? '').toLowerCase().includes(q)
           );
         });
 
@@ -181,7 +183,7 @@ export function OrgStructurePage() {
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
-          <CardContent className="flex items-center justify-between p-4">
+          <CardContent className="flex items-center justify-between p-4 pt-5 sm:p-5 sm:pt-5">
             <div>
               <p className="text-xs font-medium text-muted-foreground">Branches</p>
               <p className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">
@@ -194,7 +196,7 @@ export function OrgStructurePage() {
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="flex items-center justify-between p-4">
+          <CardContent className="flex items-center justify-between p-4 pt-5 sm:p-5 sm:pt-5">
             <div>
               <p className="text-xs font-medium text-muted-foreground">Departments</p>
               <p className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">
@@ -207,7 +209,7 @@ export function OrgStructurePage() {
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="flex items-center justify-between p-4">
+          <CardContent className="flex items-center justify-between p-4 pt-5 sm:p-5 sm:pt-5">
             <div>
               <p className="text-xs font-medium text-muted-foreground">Divisions</p>
               <p className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">
@@ -220,7 +222,7 @@ export function OrgStructurePage() {
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="flex items-center justify-between p-4">
+          <CardContent className="flex items-center justify-between p-4 pt-5 sm:p-5 sm:pt-5">
             <div>
               <p className="text-xs font-medium text-muted-foreground">Active Employees</p>
               <p className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">
@@ -342,6 +344,12 @@ export function OrgStructurePage() {
                             <p className="truncate text-xs text-muted-foreground">
                               {[branch.city, branch.province].filter(Boolean).join(', ') ||
                                 'No city specified'}
+                            </p>
+                            <p className="mt-1 truncate text-xs text-muted-foreground">
+                              Head:{' '}
+                              <strong className="font-medium text-slate-700">
+                                {branch.head_of_branch_name || 'Unassigned'}
+                              </strong>
                             </p>
                           </div>
                           {canReadEmployees ? (
@@ -540,6 +548,21 @@ export function OrgStructurePage() {
                           .join(', ') || '-'}
                       </p>
                     </div>
+                    <div className="rounded-xl bg-slate-50 p-3">
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                        Head of Branch
+                      </p>
+                      {selectedNode.data.head_of_branch_name ? (
+                        <div className="mt-2 flex items-center gap-2">
+                          <UserAvatar name={selectedNode.data.head_of_branch_name} size="xs" />
+                          <span className="text-sm font-medium text-slate-800">
+                            {selectedNode.data.head_of_branch_name}
+                          </span>
+                        </div>
+                      ) : (
+                        <p className="mt-1 text-xs italic text-slate-400">Unassigned</p>
+                      )}
+                    </div>
                     {canUpdateOrg ? (
                       <Button type="button" variant="outline" size="sm" className="w-full" asChild>
                         <Link to="/organization/branches">Edit in Branches</Link>
@@ -613,6 +636,21 @@ export function OrgStructurePage() {
                       <p className="mt-1 text-sm font-medium text-slate-800">
                         {selectedNode.data.department_name} ({selectedNode.data.department_code})
                       </p>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 p-3">
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                        Head of Division
+                      </p>
+                      {selectedNode.data.head_of_division_name ? (
+                        <div className="mt-2 flex items-center gap-2">
+                          <UserAvatar name={selectedNode.data.head_of_division_name} size="xs" />
+                          <span className="text-sm font-medium text-slate-800">
+                            {selectedNode.data.head_of_division_name}
+                          </span>
+                        </div>
+                      ) : (
+                        <p className="mt-1 text-xs italic text-slate-400">Unassigned</p>
+                      )}
                     </div>
                     {canUpdateOrg ? (
                       <Button type="button" variant="outline" size="sm" className="w-full" asChild>

@@ -16,6 +16,7 @@ import type {
   PositionItem,
 } from '@/types/api';
 import {
+  ActionMenu,
   DataTable,
   EmptyState,
   ErrorState,
@@ -306,7 +307,9 @@ export function OrgPlacementPage() {
     hasPermission('organization.update') || hasPermission('employee.update');
   const canUpdateDepartmentHead = hasPermission('organization.update');
 
-  const [activeTab, setActiveTab] = useState<'placements' | 'department-heads'>('placements');
+  const [activeTab, setActiveTab] = useState<
+    'placements' | 'branch-heads' | 'department-heads' | 'division-heads'
+  >('placements');
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(10);
   const [search, setSearch] = useState('');
@@ -315,7 +318,9 @@ export function OrgPlacementPage() {
   const [managerFilter, setManagerFilter] = useState('');
 
   const [editingEmployee, setEditingEmployee] = useState<EmployeeListItem | null>(null);
+  const [editingBranchHead, setEditingBranchHead] = useState<BranchItem | null>(null);
   const [editingDeptHead, setEditingDeptHead] = useState<DepartmentItem | null>(null);
+  const [editingDivisionHead, setEditingDivisionHead] = useState<DivisionItem | null>(null);
   const [selectedHeadId, setSelectedHeadId] = useState('');
 
   const branchesQuery = useQuery({
@@ -364,6 +369,31 @@ export function OrgPlacementPage() {
       (await apiRequest<EmployeeListItem[]>('/employees?per_page=100&is_active=true')).data,
   });
 
+  const updateBranchHeadMutation = useMutation({
+    mutationFn: async ({ branch, headId }: { branch: BranchItem; headId: string | null }) =>
+      apiRequest(`/branches/${branch.id}`, {
+        method: 'PUT',
+        body: {
+          branch_code: branch.branch_code,
+          branch_name: branch.branch_name,
+          address: branch.address ?? '',
+          city: branch.city ?? '',
+          province: branch.province ?? '',
+          division_id: branch.division_id ?? null,
+          head_of_branch_id: headId,
+        },
+      }),
+    onSuccess: () => {
+      notifySuccess('Branch head updated');
+      setEditingBranchHead(null);
+      void queryClient.invalidateQueries({ queryKey: ['branches'] });
+      void queryClient.invalidateQueries({ queryKey: ['org-structure'] });
+    },
+    onError: (err) => {
+      notifyError('Failed to update branch head', err instanceof ApiError ? err.message : undefined);
+    },
+  });
+
   const updateHeadMutation = useMutation({
     mutationFn: async ({ dept, headId }: { dept: DepartmentItem; headId: string | null }) =>
       apiRequest(`/departments/${dept.id}`, {
@@ -386,6 +416,29 @@ export function OrgPlacementPage() {
     },
   });
 
+  const updateDivisionHeadMutation = useMutation({
+    mutationFn: async ({ div, headId }: { div: DivisionItem; headId: string | null }) =>
+      apiRequest(`/divisions/${div.id}`, {
+        method: 'PUT',
+        body: {
+          department_id: div.department_id,
+          division_code: div.division_code,
+          division_name: div.division_name,
+          description: div.description ?? '',
+          head_of_division_id: headId,
+        },
+      }),
+    onSuccess: () => {
+      notifySuccess('Division head updated');
+      setEditingDivisionHead(null);
+      void queryClient.invalidateQueries({ queryKey: ['divisions'] });
+      void queryClient.invalidateQueries({ queryKey: ['org-structure'] });
+    },
+    onError: (err) => {
+      notifyError('Failed to update division head', err instanceof ApiError ? err.message : undefined);
+    },
+  });
+
   const filteredEmployees = useMemo(() => {
     const items = employeesQuery.data?.data ?? [];
     if (managerFilter === 'unassigned') {
@@ -396,6 +449,18 @@ export function OrgPlacementPage() {
     }
     return items;
   }, [employeesQuery.data?.data, managerFilter]);
+
+  const filteredBranches = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (branchesQuery.data ?? []).filter((b) => {
+      if (!q) return true;
+      return (
+        b.branch_name.toLowerCase().includes(q) ||
+        b.branch_code.toLowerCase().includes(q) ||
+        (b.head_of_branch_name ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [branchesQuery.data, search]);
 
   const filteredDepartments = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -408,6 +473,19 @@ export function OrgPlacementPage() {
       );
     });
   }, [departmentsQuery.data, search]);
+
+  const filteredDivisions = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (divisionsQuery.data ?? []).filter((dv) => {
+      if (!q) return true;
+      return (
+        dv.division_name.toLowerCase().includes(q) ||
+        dv.division_code.toLowerCase().includes(q) ||
+        dv.department_name.toLowerCase().includes(q) ||
+        (dv.head_of_division_name ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [divisionsQuery.data, search]);
 
   const placementColumns: ColumnDef<EmployeeListItem>[] = [
     {
@@ -467,16 +545,81 @@ export function OrgPlacementPage() {
       className: 'text-right',
       render: (emp) =>
         canUpdatePlacement ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="text-slate-600 hover:bg-indigo-50 hover:text-indigo-700"
-            onClick={() => setEditingEmployee(emp)}
-          >
-            <Edit2 className="h-3.5 w-3.5" />
-            Edit Placement
-          </Button>
+          <ActionMenu
+            ariaLabel={`Actions for ${emp.full_name}`}
+            items={[
+              {
+                label: 'Edit Placement',
+                icon: <Edit2 className="h-3.5 w-3.5" />,
+                onClick: () => setEditingEmployee(emp),
+              },
+            ]}
+          />
+        ) : (
+          <span className="text-xs text-slate-400">Read-only</span>
+        ),
+    },
+  ];
+
+  const branchHeadColumns: ColumnDef<BranchItem>[] = [
+    {
+      key: 'code',
+      header: 'Code',
+      render: (b) => (
+        <span className="inline-flex rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-slate-700">
+          {b.branch_code}
+        </span>
+      ),
+    },
+    {
+      key: 'name',
+      header: 'Branch',
+      render: (b) => (
+        <div>
+          <p className="font-semibold text-slate-900">{b.branch_name}</p>
+          {b.city ? (
+            <p className="text-xs text-slate-500">{[b.city, b.province].filter(Boolean).join(', ')}</p>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      key: 'head',
+      header: 'Head of Branch',
+      render: (b) =>
+        b.head_of_branch_name ? (
+          <div className="flex items-center gap-2">
+            <UserAvatar name={b.head_of_branch_name} size="xs" />
+            <span className="text-xs font-medium text-slate-800">{b.head_of_branch_name}</span>
+          </div>
+        ) : (
+          <span className="text-xs italic text-slate-400">Unassigned</span>
+        ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (b) => <StatusBadge status={b.is_active} />,
+    },
+    {
+      key: 'actions',
+      header: 'Actions',
+      className: 'text-right',
+      render: (b) =>
+        canUpdateDepartmentHead ? (
+          <ActionMenu
+            ariaLabel={`Actions for ${b.branch_name}`}
+            items={[
+              {
+                label: 'Assign Head',
+                icon: <UserCheck className="h-3.5 w-3.5" />,
+                onClick: () => {
+                  setEditingBranchHead(b);
+                  setSelectedHeadId(b.head_of_branch_id ?? '');
+                },
+              },
+            ]}
+          />
         ) : (
           <span className="text-xs text-slate-400">Read-only</span>
         ),
@@ -527,19 +670,82 @@ export function OrgPlacementPage() {
       className: 'text-right',
       render: (d) =>
         canUpdateDepartmentHead ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="text-slate-600 hover:bg-indigo-50 hover:text-indigo-700"
-            onClick={() => {
-              setEditingDeptHead(d);
-              setSelectedHeadId(d.head_of_department_id ?? '');
-            }}
-          >
-            <UserCheck className="h-3.5 w-3.5" />
-            Assign Head
-          </Button>
+          <ActionMenu
+            ariaLabel={`Actions for ${d.department_name}`}
+            items={[
+              {
+                label: 'Assign Head',
+                icon: <UserCheck className="h-3.5 w-3.5" />,
+                onClick: () => {
+                  setEditingDeptHead(d);
+                  setSelectedHeadId(d.head_of_department_id ?? '');
+                },
+              },
+            ]}
+          />
+        ) : (
+          <span className="text-xs text-slate-400">Read-only</span>
+        ),
+    },
+  ];
+
+  const divisionHeadColumns: ColumnDef<DivisionItem>[] = [
+    {
+      key: 'code',
+      header: 'Code',
+      render: (dv) => (
+        <span className="inline-flex rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-slate-700">
+          {dv.division_code}
+        </span>
+      ),
+    },
+    {
+      key: 'name',
+      header: 'Division',
+      render: (dv) => (
+        <div>
+          <p className="font-semibold text-slate-900">{dv.division_name}</p>
+          <p className="text-xs text-slate-500">{dv.department_name}</p>
+        </div>
+      ),
+    },
+    {
+      key: 'head',
+      header: 'Head of Division',
+      render: (dv) =>
+        dv.head_of_division_name ? (
+          <div className="flex items-center gap-2">
+            <UserAvatar name={dv.head_of_division_name} size="xs" />
+            <span className="text-xs font-medium text-slate-800">{dv.head_of_division_name}</span>
+          </div>
+        ) : (
+          <span className="text-xs italic text-slate-400">Unassigned</span>
+        ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (dv) => <StatusBadge status={dv.is_active} />,
+    },
+    {
+      key: 'actions',
+      header: 'Actions',
+      className: 'text-right',
+      render: (dv) =>
+        canUpdateDepartmentHead ? (
+          <ActionMenu
+            ariaLabel={`Actions for ${dv.division_name}`}
+            items={[
+              {
+                label: 'Assign Head',
+                icon: <UserCheck className="h-3.5 w-3.5" />,
+                onClick: () => {
+                  setEditingDivisionHead(dv);
+                  setSelectedHeadId(dv.head_of_division_id ?? '');
+                },
+              },
+            ]}
+          />
         ) : (
           <span className="text-xs text-slate-400">Read-only</span>
         ),
@@ -552,18 +758,22 @@ export function OrgPlacementPage() {
     <div className="space-y-5">
       <PageHeader
         title="Placements & Reporting"
-        description="Manage employee unit placements, direct managers, and department heads."
+        description="Manage employee unit placements, direct managers, and unit heads."
         actions={
           <SegmentedFilter
             ariaLabel="Placement view mode"
             value={activeTab}
             onChange={(val) => {
-              setActiveTab(val as 'placements' | 'department-heads');
+              setActiveTab(
+                val as 'placements' | 'branch-heads' | 'department-heads' | 'division-heads'
+              );
               setPage(1);
             }}
             options={[
               { label: 'Employee Placements', value: 'placements' },
+              { label: 'Branch Heads', value: 'branch-heads' },
               { label: 'Department Heads', value: 'department-heads' },
+              { label: 'Division Heads', value: 'division-heads' },
             ]}
           />
         }
@@ -588,7 +798,11 @@ export function OrgPlacementPage() {
           placeholder={
             activeTab === 'placements'
               ? 'Search employee name or number...'
-              : 'Search department or head...'
+              : activeTab === 'branch-heads'
+                ? 'Search branch or head...'
+                : activeTab === 'division-heads'
+                  ? 'Search division or head...'
+                  : 'Search department or head...'
           }
         />
         {activeTab === 'placements' ? (
@@ -678,6 +892,42 @@ export function OrgPlacementPage() {
             ) : null}
           </>
         )
+      ) : activeTab === 'branch-heads' ? (
+        branchesQuery.isLoading ? (
+          <LoadingState variant="table" label="Loading branch heads..." />
+        ) : branchesQuery.isError ? (
+          <ErrorState
+            title="Unable to load branches"
+            message="Failed to fetch branch records. Please retry."
+            onRetry={() => void branchesQuery.refetch()}
+          />
+        ) : filteredBranches.length === 0 ? (
+          <EmptyState title="No branches found" />
+        ) : (
+          <DataTable
+            columns={branchHeadColumns}
+            data={filteredBranches}
+            rowKey={(row) => row.id}
+          />
+        )
+      ) : activeTab === 'division-heads' ? (
+        divisionsQuery.isLoading ? (
+          <LoadingState variant="table" label="Loading division heads..." />
+        ) : divisionsQuery.isError ? (
+          <ErrorState
+            title="Unable to load divisions"
+            message="Failed to fetch division records. Please retry."
+            onRetry={() => void divisionsQuery.refetch()}
+          />
+        ) : filteredDivisions.length === 0 ? (
+          <EmptyState title="No divisions found" />
+        ) : (
+          <DataTable
+            columns={divisionHeadColumns}
+            data={filteredDivisions}
+            rowKey={(row) => row.id}
+          />
+        )
       ) : departmentsQuery.isLoading ? (
         <LoadingState variant="table" label="Loading department heads..." />
       ) : departmentsQuery.isError ? (
@@ -728,6 +978,55 @@ export function OrgPlacementPage() {
         </DialogContent>
       </Dialog>
 
+      {/* Assign Branch Head Dialog */}
+      <Dialog open={Boolean(editingBranchHead)} onOpenChange={(open) => !open && setEditingBranchHead(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Assign Head of Branch</DialogTitle>
+            <DialogDescription>
+              {editingBranchHead
+                ? `Select the branch head for ${editingBranchHead.branch_name} (${editingBranchHead.branch_code}).`
+                : ''}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <FormField label="Head of Branch" htmlFor="assign_branch_head_id">
+              <SearchableSelect
+                id="assign_branch_head_id"
+                value={selectedHeadId}
+                onChange={setSelectedHeadId}
+                placeholder="Unassigned"
+                searchPlaceholder="Search employee..."
+                allowClear
+                options={(allManagersQuery.data ?? []).map((emp) => ({
+                  value: emp.id,
+                  label: emp.full_name,
+                  description: emp.employee_number,
+                }))}
+              />
+            </FormField>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setEditingBranchHead(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                disabled={updateBranchHeadMutation.isPending || !editingBranchHead}
+                onClick={() =>
+                  editingBranchHead &&
+                  updateBranchHeadMutation.mutate({
+                    branch: editingBranchHead,
+                    headId: selectedHeadId || null,
+                  })
+                }
+              >
+                {updateBranchHeadMutation.isPending ? 'Saving...' : 'Save Branch Head'}
+              </Button>
+            </DialogFooter>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       {/* Assign Department Head Dialog (LIVE NestJS PUT /api/v1/departments/:id) */}
       <Dialog open={Boolean(editingDeptHead)} onOpenChange={(open) => !open && setEditingDeptHead(null)}>
         <DialogContent>
@@ -771,6 +1070,55 @@ export function OrgPlacementPage() {
                 }
               >
                 {updateHeadMutation.isPending ? 'Saving...' : 'Save Department Head'}
+              </Button>
+            </DialogFooter>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Assign Division Head Dialog */}
+      <Dialog open={Boolean(editingDivisionHead)} onOpenChange={(open) => !open && setEditingDivisionHead(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Assign Head of Division</DialogTitle>
+            <DialogDescription>
+              {editingDivisionHead
+                ? `Select the division head for ${editingDivisionHead.division_name} (${editingDivisionHead.division_code}).`
+                : ''}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <FormField label="Head of Division" htmlFor="assign_div_head_id">
+              <SearchableSelect
+                id="assign_div_head_id"
+                value={selectedHeadId}
+                onChange={setSelectedHeadId}
+                placeholder="Unassigned"
+                searchPlaceholder="Search employee..."
+                allowClear
+                options={(allManagersQuery.data ?? []).map((emp) => ({
+                  value: emp.id,
+                  label: emp.full_name,
+                  description: emp.employee_number,
+                }))}
+              />
+            </FormField>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setEditingDivisionHead(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                disabled={updateDivisionHeadMutation.isPending || !editingDivisionHead}
+                onClick={() =>
+                  editingDivisionHead &&
+                  updateDivisionHeadMutation.mutate({
+                    div: editingDivisionHead,
+                    headId: selectedHeadId || null,
+                  })
+                }
+              >
+                {updateDivisionHeadMutation.isPending ? 'Saving...' : 'Save Division Head'}
               </Button>
             </DialogFooter>
           </div>
