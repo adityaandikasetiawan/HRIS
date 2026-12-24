@@ -1,12 +1,14 @@
+import { useQuery } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { apiRequest, ApiError } from '@/lib/api-client';
-import type { BranchItem } from '@/types/api';
-import { FormField } from '@/components/shared';
+import type { BranchItem, EmployeeListItem } from '@/types/api';
+import { FormField, SearchableSelect } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { UserAvatar } from '@/components/ui/avatar';
 import { useToast } from '@/components/ui/toast';
 import { OrgCrudPage } from './OrgCrudPage';
 
@@ -16,6 +18,7 @@ const branchSchema = z.object({
   address: z.string().optional(),
   city: z.string().optional(),
   province: z.string().optional(),
+  head_of_branch_id: z.string().optional(),
 });
 
 type BranchFormValues = z.infer<typeof branchSchema>;
@@ -30,8 +33,16 @@ function BranchForm({
   onCancel: () => void;
 }) {
   const { notifySuccess, notifyError } = useToast();
+  const employeesQuery = useQuery({
+    queryKey: ['employees', 'lookup-active'],
+    queryFn: async () =>
+      (await apiRequest<EmployeeListItem[]>('/employees?per_page=100&is_active=true')).data,
+  });
+
   const {
     register,
+    watch,
+    setValue,
     handleSubmit,
     formState: { errors, isSubmitting },
   } = useForm<BranchFormValues>({
@@ -42,16 +53,21 @@ function BranchForm({
       address: editingItem?.address ?? '',
       city: editingItem?.city ?? '',
       province: editingItem?.province ?? '',
+      head_of_branch_id: editingItem?.head_of_branch_id ?? '',
     },
   });
 
   const onSubmit = async (values: BranchFormValues) => {
     try {
+      const payload = {
+        ...values,
+        head_of_branch_id: values.head_of_branch_id || null,
+      };
       if (editingItem) {
-        await apiRequest(`/branches/${editingItem.id}`, { method: 'PUT', body: values });
+        await apiRequest(`/branches/${editingItem.id}`, { method: 'PUT', body: payload });
         notifySuccess('Branch updated');
       } else {
-        await apiRequest('/branches', { method: 'POST', body: values });
+        await apiRequest('/branches', { method: 'POST', body: payload });
         notifySuccess('Branch created');
       }
       onSuccess();
@@ -91,6 +107,21 @@ function BranchForm({
           <Input id="province" {...register('province')} />
         </FormField>
       </div>
+      <FormField label="Head of Branch" htmlFor="head_of_branch_id">
+        <SearchableSelect
+          id="head_of_branch_id"
+          value={watch('head_of_branch_id') ?? ''}
+          onChange={(val) => setValue('head_of_branch_id', val)}
+          placeholder="Unassigned"
+          searchPlaceholder="Search employee..."
+          allowClear
+          options={(employeesQuery.data ?? []).map((emp) => ({
+            value: emp.id,
+            label: emp.full_name,
+            description: emp.employee_number,
+          }))}
+        />
+      </FormField>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onCancel}>
           Cancel
@@ -144,6 +175,21 @@ export function BranchesPage() {
               {[b.city, b.province].filter(Boolean).join(', ') || '-'}
             </span>
           ),
+        },
+        {
+          key: 'head',
+          header: 'Head of Branch',
+          render: (b) =>
+            b.head_of_branch_name ? (
+              <div className="flex items-center gap-2">
+                <UserAvatar name={b.head_of_branch_name} size="xs" />
+                <span className="text-xs font-medium text-slate-700">
+                  {b.head_of_branch_name}
+                </span>
+              </div>
+            ) : (
+              <span className="text-xs italic text-slate-400">Unassigned</span>
+            ),
         },
       ]}
       renderForm={(props) => <BranchForm {...props} />}

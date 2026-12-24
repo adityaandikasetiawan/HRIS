@@ -514,6 +514,8 @@ const branchesStore: BranchItem[] = [
     address: 'Jl. Jend. Sudirman Kav. 52-53',
     city: 'Jakarta Selatan',
     province: 'DKI Jakarta',
+    head_of_branch_id: null,
+    head_of_branch_name: null,
     is_active: true,
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
@@ -525,6 +527,8 @@ const branchesStore: BranchItem[] = [
     address: 'Jl. Ir. H. Juanda No. 120',
     city: 'Bandung',
     province: 'Jawa Barat',
+    head_of_branch_id: null,
+    head_of_branch_name: null,
     is_active: true,
     created_at: '2026-01-02T00:00:00Z',
     updated_at: '2026-01-02T00:00:00Z',
@@ -536,6 +540,8 @@ const branchesStore: BranchItem[] = [
     address: 'Jl. Basuki Rahmat No. 88',
     city: 'Surabaya',
     province: 'Jawa Timur',
+    head_of_branch_id: null,
+    head_of_branch_name: null,
     is_active: true,
     created_at: '2026-01-03T00:00:00Z',
     updated_at: '2026-01-03T00:00:00Z',
@@ -3322,6 +3328,8 @@ function hydrateDivision(dv: MockDivRecord): DivisionItem {
     ...dv,
     department_code: dept?.department_code ?? '-',
     department_name: dept?.department_name ?? '-',
+    head_of_division_id: null,
+    head_of_division_name: null,
   };
 }
 
@@ -3993,11 +4001,14 @@ export async function handleMockRequest<T>(
   if (pathname === '/branches' && m === 'POST') {
     const authed = requireAuth();
     requirePermission(authed, 'organization.create');
-    const p = body as { branch_code: string; branch_name: string; address?: string; city?: string; province?: string };
+    const p = body as { branch_code: string; branch_name: string; address?: string; city?: string; province?: string; head_of_branch_id?: string | null };
     const code = p.branch_code.trim().toUpperCase();
     if (branchesStore.some((b) => b.branch_code.toUpperCase() === code)) {
       throw new ApiError(409, 'DUPLICATE_RESOURCE', 'Branch code already exists');
     }
+    const head = p.head_of_branch_id
+      ? employeesStore.find((e) => e.id === p.head_of_branch_id)
+      : undefined;
     const item: BranchItem = {
       id: makeUuid('40000000'),
       branch_code: code,
@@ -4005,6 +4016,8 @@ export async function handleMockRequest<T>(
       address: p.address?.trim() || null,
       city: p.city?.trim() || null,
       province: p.province?.trim() || null,
+      head_of_branch_id: p.head_of_branch_id || null,
+      head_of_branch_name: head?.full_name ?? null,
       is_active: true,
       created_at: nowIso(),
       updated_at: nowIso(),

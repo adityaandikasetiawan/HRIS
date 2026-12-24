@@ -4,12 +4,13 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { apiRequest, ApiError } from '@/lib/api-client';
-import type { DepartmentItem, DivisionItem } from '@/types/api';
+import type { DepartmentItem, DivisionItem, EmployeeListItem } from '@/types/api';
 import { FormField, SearchableSelect } from '@/components/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { UserAvatar } from '@/components/ui/avatar';
 import { useToast } from '@/components/ui/toast';
 import { OrgCrudPage } from './OrgCrudPage';
 
@@ -18,6 +19,7 @@ const divisionSchema = z.object({
   division_code: z.string().min(1, 'Division code is required').max(50),
   division_name: z.string().min(2, 'Division name is required').max(150),
   description: z.string().optional(),
+  head_of_division_id: z.string().optional(),
 });
 
 type DivisionFormValues = z.infer<typeof divisionSchema>;
@@ -37,6 +39,11 @@ function DivisionForm({
     queryFn: async () =>
       (await apiRequest<DepartmentItem[]>('/departments?per_page=100&is_active=true')).data,
   });
+  const employeesQuery = useQuery({
+    queryKey: ['employees', 'lookup-active'],
+    queryFn: async () =>
+      (await apiRequest<EmployeeListItem[]>('/employees?per_page=100&is_active=true')).data,
+  });
 
   const {
     register,
@@ -51,16 +58,21 @@ function DivisionForm({
       division_code: editingItem?.division_code ?? '',
       division_name: editingItem?.division_name ?? '',
       description: editingItem?.description ?? '',
+      head_of_division_id: editingItem?.head_of_division_id ?? '',
     },
   });
 
   const onSubmit = async (values: DivisionFormValues) => {
     try {
+      const payload = {
+        ...values,
+        head_of_division_id: values.head_of_division_id || null,
+      };
       if (editingItem) {
-        await apiRequest(`/divisions/${editingItem.id}`, { method: 'PUT', body: values });
+        await apiRequest(`/divisions/${editingItem.id}`, { method: 'PUT', body: payload });
         notifySuccess('Division updated');
       } else {
-        await apiRequest('/divisions', { method: 'POST', body: values });
+        await apiRequest('/divisions', { method: 'POST', body: payload });
         notifySuccess('Division created');
       }
       onSuccess();
@@ -112,6 +124,21 @@ function DivisionForm({
           />
         </FormField>
       </div>
+      <FormField label="Head of Division" htmlFor="head_of_division_id">
+        <SearchableSelect
+          id="head_of_division_id"
+          value={watch('head_of_division_id') ?? ''}
+          onChange={(val) => setValue('head_of_division_id', val)}
+          placeholder="Unassigned"
+          searchPlaceholder="Search employee..."
+          allowClear
+          options={(employeesQuery.data ?? []).map((emp) => ({
+            value: emp.id,
+            label: emp.full_name,
+            description: emp.employee_number,
+          }))}
+        />
+      </FormField>
       <FormField label="Description" htmlFor="div_desc">
         <Input id="div_desc" {...register('description')} />
       </FormField>
@@ -189,6 +216,21 @@ export function DivisionsPage() {
           header: 'Department',
           sortKey: 'department_name',
           render: (d) => <Badge variant="secondary">{d.department_name}</Badge>,
+        },
+        {
+          key: 'head',
+          header: 'Head of Division',
+          render: (d) =>
+            d.head_of_division_name ? (
+              <div className="flex items-center gap-2">
+                <UserAvatar name={d.head_of_division_name} size="xs" />
+                <span className="text-xs font-medium text-slate-700">
+                  {d.head_of_division_name}
+                </span>
+              </div>
+            ) : (
+              <span className="text-xs italic text-slate-400">Unassigned</span>
+            ),
         },
       ]}
       renderForm={(props) => <DivisionForm {...props} />}

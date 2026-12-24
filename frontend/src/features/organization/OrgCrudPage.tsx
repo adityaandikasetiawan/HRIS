@@ -6,6 +6,7 @@ import { useAuth } from '@/app/auth-context';
 import { apiRequest, ApiError, buildQueryString } from '@/lib/api-client';
 import type { PaginationMeta } from '@/types/api';
 import {
+  ActionMenu,
   ConfirmationDialog,
   DataTable,
   EmptyState,
@@ -152,51 +153,34 @@ export function OrgCrudPage<T extends OrgRecordBase>({
       header: 'Actions',
       className: 'text-right',
       render: (row) => (
-        <div className="flex justify-end gap-1">
-          {canUpdate ? (
-            <>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="text-slate-600 hover:bg-indigo-50 hover:text-indigo-700"
-                onClick={() => {
-                  setEditingItem(row);
-                  setFormOpen(true);
-                }}
-              >
-                <Edit2 className="h-3.5 w-3.5" />
-                Edit
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className={
-                  row.is_active
-                    ? 'text-slate-500 hover:bg-amber-50 hover:text-amber-700'
-                    : 'text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800'
-                }
-                onClick={() => setStatusTarget(row)}
-              >
-                <Power className="h-3.5 w-3.5" />
-                {row.is_active ? 'Deactivate' : 'Activate'}
-              </Button>
-            </>
-          ) : null}
-          {canDelete ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-              onClick={() => setDeleteTarget(row)}
-              aria-label={`Delete ${getRecordName(row)}`}
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </Button>
-          ) : null}
-        </div>
+        <ActionMenu
+          ariaLabel={`Actions for ${getRecordName(row)}`}
+          items={[
+            {
+              label: 'Edit',
+              icon: <Edit2 className="h-3.5 w-3.5" />,
+              hidden: !canUpdate,
+              onClick: () => {
+                setEditingItem(row);
+                setFormOpen(true);
+              },
+            },
+            {
+              label: row.is_active ? 'Deactivate' : 'Activate',
+              icon: <Power className="h-3.5 w-3.5" />,
+              tone: row.is_active ? 'warning' : 'default',
+              hidden: !canUpdate,
+              onClick: () => setStatusTarget(row),
+            },
+            {
+              label: 'Delete',
+              icon: <Trash2 className="h-3.5 w-3.5" />,
+              tone: 'danger',
+              hidden: !canDelete,
+              onClick: () => setDeleteTarget(row),
+            },
+          ]}
+        />
       ),
     },
   ];
