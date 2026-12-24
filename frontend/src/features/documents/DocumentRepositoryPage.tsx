@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/app/auth-context';
 import {
+  ActionMenu,
   ConfirmationDialog,
   DataTable,
   EmptyState,
@@ -21,6 +22,7 @@ import {
   FilterPanel,
   LoadingState,
   PageHeader,
+  SearchableSelect,
   SearchInput,
   type ColumnDef,
 } from '@/components/shared';
@@ -269,56 +271,45 @@ export default function DocumentRepositoryPage() {
     {
       key: 'actions',
       header: 'Aksi',
-      render: (row) => (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {!row.deleted_at ? (
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => openMutation.mutate(row.id)}
-                disabled={openMutation.isPending}
-                aria-label={`Buka ${row.title}`}
-              >
-                <Eye className="mr-1 h-3.5 w-3.5" />
-                Buka
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => void handleDownload(row)}
-                aria-label={`Unduh ${row.title}`}
-              >
-                <Download className="mr-1 h-3.5 w-3.5" />
-                Unduh
-              </Button>
-              {canDelete ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-destructive hover:text-destructive"
-                  onClick={() => setDeleteTarget(row)}
-                  aria-label={`Hapus ${row.title}`}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
-              ) : null}
-            </>
-          ) : canDelete ? (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => restoreMutation.mutate(row.id)}
-              disabled={restoreMutation.isPending}
-            >
-              <ArchiveRestore className="mr-1 h-3.5 w-3.5" />
-              Pulihkan
-            </Button>
-          ) : (
-            <span className="text-xs text-muted-foreground">Arsip retensi</span>
-          )}
-        </div>
-      ),
+      render: (row) =>
+        !row.deleted_at ? (
+          <ActionMenu
+            ariaLabel={`Aksi ${row.title}`}
+            items={[
+              {
+                label: 'Buka',
+                icon: <Eye className="h-3.5 w-3.5" />,
+                onClick: () => openMutation.mutate(row.id),
+              },
+              {
+                label: 'Unduh',
+                icon: <Download className="h-3.5 w-3.5" />,
+                onClick: () => void handleDownload(row),
+              },
+              {
+                label: 'Hapus',
+                icon: <Trash2 className="h-3.5 w-3.5" />,
+                tone: 'danger',
+                hidden: !canDelete,
+                onClick: () => setDeleteTarget(row),
+              },
+            ]}
+          />
+        ) : canDelete ? (
+          <ActionMenu
+            ariaLabel={`Aksi ${row.title}`}
+            items={[
+              {
+                label: 'Pulihkan',
+                icon: <ArchiveRestore className="h-3.5 w-3.5" />,
+                tone: 'primary',
+                onClick: () => restoreMutation.mutate(row.id),
+              },
+            ]}
+          />
+        ) : (
+          <span className="text-xs text-muted-foreground">Arsip retensi</span>
+        ),
     },
   ];
 
@@ -341,7 +332,7 @@ export default function DocumentRepositoryPage() {
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
-          <CardContent className="pt-5">
+          <CardContent className="pt-5 sm:pt-6">
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
               Dokumen Aktif
             </p>
@@ -349,7 +340,7 @@ export default function DocumentRepositoryPage() {
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="pt-5">
+          <CardContent className="pt-5 sm:pt-6">
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
               Klasifikasi Terbatas
             </p>
@@ -357,7 +348,7 @@ export default function DocumentRepositoryPage() {
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="pt-5">
+          <CardContent className="pt-5 sm:pt-6">
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
               Klasifikasi Rahasia
             </p>
@@ -365,7 +356,7 @@ export default function DocumentRepositoryPage() {
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="pt-5">
+          <CardContent className="pt-5 sm:pt-6">
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
               Arsip Terhapus Lunak
             </p>
@@ -380,30 +371,34 @@ export default function DocumentRepositoryPage() {
           onChange={setSearch}
           placeholder="Cari judul, nama file, atau karyawan..."
         />
-        <select
-          aria-label="Filter kategori dokumen"
+        <SearchableSelect
+          ariaLabel="Filter kategori dokumen"
           value={categoryId}
-          onChange={(e) => setCategoryId(e.target.value)}
-          className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-        >
-          <option value="">Semua Kategori</option>
-          {(categoriesQuery.data ?? []).map((cat) => (
-            <option key={cat.id} value={cat.id}>
-              {cat.name}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Filter klasifikasi akses"
+          onChange={setCategoryId}
+          placeholder="Semua Kategori"
+          searchPlaceholder="Cari kategori..."
+          allowClear
+          className="min-w-[180px]"
+          options={(categoriesQuery.data ?? []).map((cat) => ({
+            value: cat.id,
+            label: cat.name,
+            description: cat.code,
+          }))}
+        />
+        <SearchableSelect
+          ariaLabel="Filter klasifikasi akses"
           value={classification}
-          onChange={(e) => setClassification(e.target.value)}
-          className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-        >
-          <option value="">Semua Klasifikasi</option>
-          <option value="UMUM">Umum (HR, Pemilik)</option>
-          <option value="TERBATAS">Terbatas (HRM, HRD)</option>
-          <option value="RAHASIA">Rahasia (HRD & Peran Ditunjuk)</option>
-        </select>
+          onChange={setClassification}
+          placeholder="Semua Klasifikasi"
+          searchPlaceholder="Cari klasifikasi..."
+          allowClear
+          className="min-w-[200px]"
+          options={[
+            { value: 'UMUM', label: 'Umum (HR, Pemilik)' },
+            { value: 'TERBATAS', label: 'Terbatas (HRM, HRD)' },
+            { value: 'RAHASIA', label: 'Rahasia (HRD & Peran Ditunjuk)' },
+          ]}
+        />
         <label className="flex items-center gap-2 text-sm text-foreground">
           <input
             type="checkbox"

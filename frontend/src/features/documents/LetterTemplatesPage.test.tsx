@@ -90,11 +90,13 @@ describe('LetterTemplatesPage (SCR-HR04-04)', () => {
     expect(await screen.findByText('Surat Keputusan Promosi')).toBeInTheDocument();
     expect(screen.getByText('v2')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Versi/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Aksi Surat Keputusan Promosi' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Versi/i }));
     expect(await screen.findByText(/Riwayat Versi — Surat Keputusan Promosi/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Tutup' }));
 
-    fireEvent.click(screen.getByRole('button', { name: /Ubah/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Aksi Surat Keputusan Promosi' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Ubah/i }));
     fireEvent.change(screen.getByLabelText(/Isi Template/i), {
       target: { value: 'Revisi v3: {{employee_name}}' },
     });

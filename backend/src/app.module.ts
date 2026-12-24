@@ -3,6 +3,7 @@ import { AssetsModule } from './assets/assets.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { DatabaseModule } from './database/database.module';
+import { DocumentsModule } from './documents/documents.module';
 import { EmployeesModule } from './employees/employees.module';
 import { HealthController } from './health/health.controller';
 import { OrganizationModule } from './organization/organization.module';
@@ -17,6 +18,7 @@ import { UsersModule } from './users/users.module';
     OrganizationModule,
     EmployeesModule,
     AssetsModule,
+    DocumentsModule,
   ],
   controllers: [HealthController],
 })

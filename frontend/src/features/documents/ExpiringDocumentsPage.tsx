@@ -1,19 +1,19 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BellRing, Upload } from 'lucide-react';
 import { useAuth } from '@/app/auth-context';
 import {
+  ActionMenu,
   DataTable,
   EmptyState,
   ErrorState,
   FilterPanel,
   LoadingState,
   PageHeader,
+  SearchableSelect,
   type ColumnDef,
 } from '@/components/shared';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { useToast } from '@/components/ui/toast';
 import { apiRequest, ApiError, buildQueryString } from '@/lib/api-client';
@@ -39,7 +39,7 @@ export default function ExpiringDocumentsPage() {
 
   const canRemind = hasPermission('employee_document.create');
 
-  const [daysWindow, setDaysWindow] = useState('90');
+  const [daysWindow, setDaysWindow] = useState('');
   const [categoryId, setCategoryId] = useState('');
 
   const categoriesQuery = useQuery({
@@ -51,7 +51,7 @@ export default function ExpiringDocumentsPage() {
     queryKey: ['documents', 'expiring', { daysWindow, categoryId }],
     queryFn: async () => {
       const qs = buildQueryString({
-        days: daysWindow,
+        days: daysWindow || '90',
         category_id: categoryId || undefined,
       });
       return (await apiRequest<ExpiringDocumentsSummary>(`/documents/expiring${qs}`)).data;
@@ -126,31 +126,26 @@ export default function ExpiringDocumentsPage() {
     {
       key: 'actions',
       header: 'Aksi',
-      render: (row) => (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {canRemind ? (
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => remindMutation.mutate(row.id)}
-                disabled={remindMutation.isPending}
-              >
-                <BellRing className="mr-1 h-3.5 w-3.5" />
-                Kirim Pengingat
-              </Button>
-              <Button variant="ghost" size="sm" asChild>
-                <Link to="/documents/upload">
-                  <Upload className="mr-1 h-3.5 w-3.5" />
-                  Perbarui
-                </Link>
-              </Button>
-            </>
-          ) : (
-            <span className="text-xs text-muted-foreground">Hanya baca</span>
-          )}
-        </div>
-      ),
+      render: (row) =>
+        canRemind ? (
+          <ActionMenu
+            ariaLabel={`Aksi ${row.title}`}
+            items={[
+              {
+                label: 'Kirim Pengingat',
+                icon: <BellRing className="h-3.5 w-3.5" />,
+                onClick: () => remindMutation.mutate(row.id),
+              },
+              {
+                label: 'Perbarui',
+                icon: <Upload className="h-3.5 w-3.5" />,
+                to: '/documents/upload',
+              },
+            ]}
+          />
+        ) : (
+          <span className="text-xs text-muted-foreground">Hanya baca</span>
+        ),
     },
   ];
 
@@ -163,7 +158,7 @@ export default function ExpiringDocumentsPage() {
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
-          <CardContent className="pt-5">
+          <CardContent className="pt-5 sm:pt-6">
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
               Sudah Kedaluwarsa
             </p>
@@ -173,7 +168,7 @@ export default function ExpiringDocumentsPage() {
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="pt-5">
+          <CardContent className="pt-5 sm:pt-6">
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
               Dalam 30 Hari
             </p>
@@ -183,7 +178,7 @@ export default function ExpiringDocumentsPage() {
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="pt-5">
+          <CardContent className="pt-5 sm:pt-6">
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
               31 – 60 Hari
             </p>
@@ -193,7 +188,7 @@ export default function ExpiringDocumentsPage() {
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="pt-5">
+          <CardContent className="pt-5 sm:pt-6">
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
               61 – 90 Hari
             </p>
@@ -205,30 +200,35 @@ export default function ExpiringDocumentsPage() {
       </div>
 
       <FilterPanel>
-        <select
-          aria-label="Rentang hari kedaluwarsa"
+        <SearchableSelect
+          ariaLabel="Rentang hari kedaluwarsa"
           value={daysWindow}
-          onChange={(e) => setDaysWindow(e.target.value)}
-          className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-        >
-          <option value="30">Kedaluwarsa s/d 30 hari ke depan</option>
-          <option value="60">Kedaluwarsa s/d 60 hari ke depan</option>
-          <option value="90">Kedaluwarsa s/d 90 hari ke depan</option>
-          <option value="365">Semua dalam 1 tahun</option>
-        </select>
-        <select
-          aria-label="Filter kategori dokumen"
+          onChange={setDaysWindow}
+          placeholder="Rentang hari kedaluwarsa"
+          searchPlaceholder="Cari rentang..."
+          allowClear
+          className="min-w-[230px]"
+          options={[
+            { value: '30', label: 'Kedaluwarsa s/d 30 hari ke depan' },
+            { value: '60', label: 'Kedaluwarsa s/d 60 hari ke depan' },
+            { value: '90', label: 'Kedaluwarsa s/d 90 hari ke depan' },
+            { value: '365', label: 'Semua dalam 1 tahun' },
+          ]}
+        />
+        <SearchableSelect
+          ariaLabel="Filter kategori dokumen"
           value={categoryId}
-          onChange={(e) => setCategoryId(e.target.value)}
-          className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-        >
-          <option value="">Semua Kategori</option>
-          {(categoriesQuery.data ?? []).map((cat) => (
-            <option key={cat.id} value={cat.id}>
-              {cat.name}
-            </option>
-          ))}
-        </select>
+          onChange={setCategoryId}
+          placeholder="Semua Kategori"
+          searchPlaceholder="Cari kategori..."
+          allowClear
+          className="min-w-[190px]"
+          options={(categoriesQuery.data ?? []).map((cat) => ({
+            value: cat.id,
+            label: cat.name,
+            description: cat.code,
+          }))}
+        />
       </FilterPanel>
 
       {expiringQuery.isLoading ? (

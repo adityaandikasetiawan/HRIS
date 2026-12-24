@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { History, Pencil, Plus } from 'lucide-react';
 import { useAuth } from '@/app/auth-context';
 import {
+  ActionMenu,
   DataTable,
   EmptyState,
   ErrorState,
@@ -10,6 +11,7 @@ import {
   FormField,
   LoadingState,
   PageHeader,
+  SearchableSelect,
   SearchInput,
   type ColumnDef,
 } from '@/components/shared';
@@ -40,7 +42,7 @@ const CATEGORY_LABELS: Record<LetterTemplateCategory, string> = {
 interface TemplateFormState {
   code: string;
   name: string;
-  category: LetterTemplateCategory;
+  category: LetterTemplateCategory | '';
   description: string;
   body_template: string;
   change_note: string;
@@ -49,7 +51,7 @@ interface TemplateFormState {
 const INITIAL_FORM: TemplateFormState = {
   code: '',
   name: '',
-  category: 'SK',
+  category: '',
   description: '',
   body_template:
     'Kepada Yth. {{employee_name}} ({{employee_number}})\nJabatan: {{position_name}} — {{department_name}}\nTanggal Efektif: {{effective_date}}',
@@ -89,7 +91,7 @@ export default function LetterTemplatesPage() {
             method: 'PUT',
             body: {
               name: form.name,
-              category: form.category,
+              category: form.category || undefined,
               description: form.description,
               body_template: form.body_template,
               change_note: form.change_note || undefined,
@@ -103,7 +105,7 @@ export default function LetterTemplatesPage() {
           body: {
             code: form.code,
             name: form.name,
-            category: form.category,
+            category: form.category || undefined,
             description: form.description,
             body_template: form.body_template,
             change_note: form.change_note || undefined,
@@ -209,18 +211,22 @@ export default function LetterTemplatesPage() {
       key: 'actions',
       header: 'Aksi',
       render: (row) => (
-        <div className="flex items-center gap-1.5">
-          <Button variant="outline" size="sm" onClick={() => setHistoryTarget(row)}>
-            <History className="mr-1 h-3.5 w-3.5" />
-            Versi
-          </Button>
-          {canManage ? (
-            <Button variant="outline" size="sm" onClick={() => openEdit(row)}>
-              <Pencil className="mr-1 h-3.5 w-3.5" />
-              Ubah
-            </Button>
-          ) : null}
-        </div>
+        <ActionMenu
+          ariaLabel={`Aksi ${row.name}`}
+          items={[
+            {
+              label: 'Versi',
+              icon: <History className="h-3.5 w-3.5" />,
+              onClick: () => setHistoryTarget(row),
+            },
+            {
+              label: 'Ubah',
+              icon: <Pencil className="h-3.5 w-3.5" />,
+              hidden: !canManage,
+              onClick: () => openEdit(row),
+            },
+          ]}
+        />
       ),
     },
   ];
@@ -244,19 +250,22 @@ export default function LetterTemplatesPage() {
 
       <FilterPanel>
         <SearchInput value={search} onChange={setSearch} placeholder="Cari kode atau nama template..." />
-        <select
-          aria-label="Filter jenis template"
+        <SearchableSelect
+          ariaLabel="Filter jenis template"
           value={categoryFilter}
-          onChange={(e) => setCategoryFilter(e.target.value)}
-          className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-        >
-          <option value="">Semua Jenis</option>
-          <option value="SK">Surat Keputusan (SK)</option>
-          <option value="CONTRACT">Kontrak Kerja</option>
-          <option value="CERTIFICATE">Surat Keterangan</option>
-          <option value="WARNING">Surat Peringatan</option>
-          <option value="OTHER">Lainnya</option>
-        </select>
+          onChange={setCategoryFilter}
+          placeholder="Semua Jenis"
+          searchPlaceholder="Cari jenis surat..."
+          allowClear
+          className="min-w-[190px]"
+          options={[
+            { value: 'SK', label: 'Surat Keputusan (SK)' },
+            { value: 'CONTRACT', label: 'Kontrak Kerja' },
+            { value: 'CERTIFICATE', label: 'Surat Keterangan' },
+            { value: 'WARNING', label: 'Surat Peringatan' },
+            { value: 'OTHER', label: 'Lainnya' },
+          ]}
+        />
       </FilterPanel>
 
       {templatesQuery.isLoading ? (
@@ -311,20 +320,23 @@ export default function LetterTemplatesPage() {
                 />
               </FormField>
               <FormField label="Jenis Surat" required htmlFor="tpl-cat">
-                <select
+                <SearchableSelect
                   id="tpl-cat"
+                  ariaLabel="Jenis Surat"
                   value={form.category}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, category: e.target.value as LetterTemplateCategory }))
+                  onChange={(val) =>
+                    setForm((f) => ({ ...f, category: val as LetterTemplateCategory }))
                   }
-                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                >
-                  <option value="SK">Surat Keputusan (SK)</option>
-                  <option value="CONTRACT">Kontrak Kerja</option>
-                  <option value="CERTIFICATE">Surat Keterangan</option>
-                  <option value="WARNING">Surat Peringatan</option>
-                  <option value="OTHER">Lainnya</option>
-                </select>
+                  placeholder="Pilih jenis surat..."
+                  searchPlaceholder="Cari jenis surat..."
+                  options={[
+                    { value: 'SK', label: 'Surat Keputusan (SK)' },
+                    { value: 'CONTRACT', label: 'Kontrak Kerja' },
+                    { value: 'CERTIFICATE', label: 'Surat Keterangan' },
+                    { value: 'WARNING', label: 'Surat Peringatan' },
+                    { value: 'OTHER', label: 'Lainnya' },
+                  ]}
+                />
               </FormField>
             </div>
             <FormField label="Nama Template" required htmlFor="tpl-name">

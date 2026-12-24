@@ -84,8 +84,12 @@ describe('DocumentUploadPage (SCR-HR04-02)', () => {
     renderPage();
 
     const empSelect = await screen.findByLabelText(/Karyawan/i);
-    fireEvent.change(empSelect, { target: { value: 'emp-1' } });
-    fireEvent.change(screen.getByLabelText(/Kategori Dokumen/i), { target: { value: 'cat-1' } });
+    fireEvent.click(empSelect);
+    fireEvent.click(screen.getByText('Budi Santoso'));
+
+    fireEvent.click(screen.getByLabelText(/Kategori Dokumen/i));
+    fireEvent.click(screen.getByText('Sertifikasi K3'));
+
     fireEvent.change(screen.getByLabelText(/Judul Dokumen/i), { target: { value: 'Sertifikat K3' } });
 
     const file = new File(['MZ_FAKE_EXE'], 'spoofed.pdf', { type: 'application/pdf' });
@@ -115,10 +119,16 @@ describe('DocumentUploadPage (SCR-HR04-02)', () => {
 
     renderPage();
 
-    fireEvent.change(await screen.findByLabelText(/Karyawan/i), { target: { value: 'emp-1' } });
-    fireEvent.change(screen.getByLabelText(/Kategori Dokumen/i), { target: { value: 'cat-1' } });
+    fireEvent.click(await screen.findByLabelText(/Karyawan/i));
+    fireEvent.click(screen.getByText('Budi Santoso'));
+
+    fireEvent.click(screen.getByLabelText(/Kategori Dokumen/i));
+    fireEvent.click(screen.getByText('Sertifikasi K3'));
+
     fireEvent.change(screen.getByLabelText(/Judul Dokumen/i), { target: { value: 'Hasil MCU 2026' } });
-    fireEvent.change(screen.getByLabelText(/Klasifikasi Akses/i), { target: { value: 'RAHASIA' } });
+
+    fireEvent.click(screen.getByLabelText(/Klasifikasi Akses/i));
+    fireEvent.click(screen.getByText(/Rahasia — HRD & Peran Ditunjuk/i));
 
     expect(screen.getByText(/Peran yang Diizinkan Membaca Dokumen Rahasia/i)).toBeInTheDocument();
 

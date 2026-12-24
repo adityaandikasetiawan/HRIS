@@ -157,12 +157,14 @@ describe('DocumentRepositoryPage (SCR-HR04-01)', () => {
     expect(screen.getByText('Hasil MCU Rahasia')).toBeInTheDocument();
 
     // Permitted access (BL-04-03)
-    fireEvent.click(screen.getByRole('button', { name: 'Buka PKWTT Senior Engineer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Aksi PKWTT Senior Engineer' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Buka' }));
     expect(await screen.findByText(/Jejak Akses Tercatat/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Tutup' }));
 
     // Denied access (BL-04-02)
-    fireEvent.click(screen.getByRole('button', { name: 'Buka Hasil MCU Rahasia' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Aksi Hasil MCU Rahasia' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Buka' }));
     expect(await screen.findByText(/Akses dokumen ditolak/i)).toBeInTheDocument();
   });
 
@@ -181,7 +183,8 @@ describe('DocumentRepositoryPage (SCR-HR04-01)', () => {
     renderPage();
 
     expect(await screen.findByText('PKWTT Senior Engineer')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Hapus PKWTT Senior Engineer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Aksi PKWTT Senior Engineer' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Hapus' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Hapus Lunak' }));
 
     await waitFor(() => {

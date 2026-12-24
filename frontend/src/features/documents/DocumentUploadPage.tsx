@@ -3,7 +3,15 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, FileCheck2, ShieldAlert, Upload } from 'lucide-react';
 import { useAuth } from '@/app/auth-context';
-import { ErrorState, FormField, LoadingState, PageHeader } from '@/components/shared';
+import {
+  DatePicker,
+  ErrorState,
+  FileDropzone,
+  FormField,
+  LoadingState,
+  PageHeader,
+  SearchableSelect,
+} from '@/components/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -40,7 +48,7 @@ export default function DocumentUploadPage() {
   const [employeeId, setEmployeeId] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [title, setTitle] = useState('');
-  const [classification, setClassification] = useState<DocumentClassification>('UMUM');
+  const [classification, setClassification] = useState<DocumentClassification | ''>('');
   const [allowedRoles, setAllowedRoles] = useState<string[]>(['Super Admin', 'HR Director']);
   const [issueDate, setIssueDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [expiryDate, setExpiryDate] = useState('');
@@ -76,7 +84,7 @@ export default function DocumentUploadPage() {
             mime_type: selectedFile.type || 'application/octet-stream',
             file_size_bytes: selectedFile.size || 1024,
             content_signature_hex: magicHex || undefined,
-            classification,
+            classification: classification || undefined,
             allowed_roles: classification === 'RAHASIA' ? allowedRoles : [],
             issue_date: issueDate || null,
             expiry_date: expiryDate || null,
@@ -109,8 +117,7 @@ export default function DocumentUploadPage() {
     }
   };
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0] ?? null;
+  const handleFileSelect = async (file: File | null) => {
     setSelectedFile(file);
     setRejectionBanner(null);
     if (file) {
@@ -202,37 +209,35 @@ export default function DocumentUploadPage() {
           <form onSubmit={handleSubmit} noValidate className="space-y-5">
             <div className="grid gap-4 md:grid-cols-2">
               <FormField label="Karyawan" required htmlFor="doc-employee">
-                <select
+                <SearchableSelect
                   id="doc-employee"
+                  ariaLabel="Karyawan"
                   value={employeeId}
-                  onChange={(e) => setEmployeeId(e.target.value)}
-                  required
-                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                >
-                  <option value="">Pilih karyawan...</option>
-                  {(employeesQuery.data ?? []).map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.full_name} ({emp.employee_number})
-                    </option>
-                  ))}
-                </select>
+                  onChange={setEmployeeId}
+                  placeholder="Pilih karyawan..."
+                  searchPlaceholder="Cari nama atau NIK..."
+                  options={(employeesQuery.data ?? []).map((emp) => ({
+                    value: emp.id,
+                    label: emp.full_name,
+                    description: emp.employee_number,
+                  }))}
+                />
               </FormField>
 
               <FormField label="Kategori Dokumen" required htmlFor="doc-category">
-                <select
+                <SearchableSelect
                   id="doc-category"
+                  ariaLabel="Kategori Dokumen"
                   value={categoryId}
-                  onChange={(e) => handleCategoryChange(e.target.value)}
-                  required
-                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                >
-                  <option value="">Pilih kategori...</option>
-                  {(categoriesQuery.data ?? []).map((cat) => (
-                    <option key={cat.id} value={cat.id}>
-                      {cat.name} (Retensi {cat.retention_years} thn)
-                    </option>
-                  ))}
-                </select>
+                  onChange={handleCategoryChange}
+                  placeholder="Pilih kategori..."
+                  searchPlaceholder="Cari kategori..."
+                  options={(categoriesQuery.data ?? []).map((cat) => ({
+                    value: cat.id,
+                    label: cat.name,
+                    description: `Retensi ${cat.retention_years} thn`,
+                  }))}
+                />
               </FormField>
             </div>
 
@@ -248,16 +253,19 @@ export default function DocumentUploadPage() {
               </FormField>
 
               <FormField label="Klasifikasi Akses (BL-04-02)" required htmlFor="doc-classification">
-                <select
+                <SearchableSelect
                   id="doc-classification"
+                  ariaLabel="Klasifikasi Akses (BL-04-02)"
                   value={classification}
-                  onChange={(e) => setClassification(e.target.value as DocumentClassification)}
-                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                >
-                  <option value="UMUM">Umum — HR & Pemilik Dokumen</option>
-                  <option value="TERBATAS">Terbatas — HRM & HRD (Tercatat Audit Log)</option>
-                  <option value="RAHASIA">Rahasia — HRD & Peran Ditunjuk (Tercatat Audit Log)</option>
-                </select>
+                  onChange={(val) => setClassification(val as DocumentClassification)}
+                  placeholder="Pilih klasifikasi..."
+                  searchPlaceholder="Cari klasifikasi..."
+                  options={[
+                    { value: 'UMUM', label: 'Umum — HR & Pemilik Dokumen' },
+                    { value: 'TERBATAS', label: 'Terbatas — HRM & HRD (Tercatat Audit Log)' },
+                    { value: 'RAHASIA', label: 'Rahasia — HRD & Peran Ditunjuk (Tercatat Audit Log)' },
+                  ]}
+                />
               </FormField>
             </div>
 
@@ -287,11 +295,11 @@ export default function DocumentUploadPage() {
 
             <div className="grid gap-4 md:grid-cols-2">
               <FormField label="Tanggal Terbit" htmlFor="doc-issue-date">
-                <Input
+                <DatePicker
                   id="doc-issue-date"
-                  type="date"
                   value={issueDate}
-                  onChange={(e) => setIssueDate(e.target.value)}
+                  onChange={setIssueDate}
+                  placeholder="Pilih tanggal terbit"
                 />
               </FormField>
 
@@ -300,23 +308,25 @@ export default function DocumentUploadPage() {
                 required={Boolean(selectedCategory?.requires_expiry)}
                 htmlFor="doc-expiry-date"
               >
-                <Input
+                <DatePicker
                   id="doc-expiry-date"
-                  type="date"
                   value={expiryDate}
-                  onChange={(e) => setExpiryDate(e.target.value)}
-                  required={Boolean(selectedCategory?.requires_expiry)}
+                  onChange={setExpiryDate}
+                  placeholder="Pilih tanggal kedaluwarsa"
+                  allowClear
                 />
               </FormField>
             </div>
 
             <FormField label="Berkas Dokumen (PDF, JPG, PNG, DOCX)" required htmlFor="doc-file">
-              <Input
+              <FileDropzone
                 id="doc-file"
-                type="file"
                 accept=".pdf,.jpg,.jpeg,.png,.docx"
-                onChange={(e) => void handleFileChange(e)}
-                required
+                fileName={selectedFile?.name ?? null}
+                onFileSelect={(file) => void handleFileSelect(file)}
+                onClear={() => void handleFileSelect(null)}
+                title="Seret & lepas berkas di sini, atau klik untuk memilih"
+                description="Mendukung berkas PDF, JPG, PNG, dan DOCX"
               />
               {selectedFile ? (
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
