@@ -116,12 +116,13 @@ describe('EmploymentContractFormPage (SCR-HR03-02)', () => {
     expect(await screen.findByText(/Formulir Kontrak Kerja Baru/i)).toBeInTheDocument();
     expect(await screen.findByText(/Blokir \(BLOCK\)/i)).toBeInTheDocument();
 
-    const dateInputs = document.querySelectorAll('input[type="date"]');
-    // dateInputs[0] = start_date, [1] = end_date, [2] = probation_end_date
-    await user.clear(dateInputs[0] as HTMLElement);
-    await user.type(dateInputs[0] as HTMLElement, '2027-01-01');
-    await user.type(dateInputs[1] as HTMLElement, '2027-12-31');
-    await user.type(dateInputs[2] as HTMLElement, '2027-03-31');
+    await user.click(screen.getByLabelText(/Tanggal Berakhir/i));
+    await user.click(screen.getByRole('button', { name: 'Next month' }));
+    await user.click(screen.getAllByRole('button', { name: '15' })[0]!);
+
+    await user.click(screen.getByLabelText(/Akhir Masa Percobaan/i));
+    await user.click(screen.getByRole('button', { name: 'Next month' }));
+    await user.click(screen.getAllByRole('button', { name: '20' })[0]!);
 
     expect(
       await screen.findByText(/Jenis PKWT tidak memperbolehkan masa percobaan/i)
@@ -167,8 +168,9 @@ describe('EmploymentContractFormPage (SCR-HR03-02)', () => {
     renderForm('/employment/contracts/ec-1/renew');
 
     expect(await screen.findByText(/Perpanjangan Kontrak Kerja/i)).toBeInTheDocument();
-    const dateInputs = document.querySelectorAll('input[type="date"]');
-    await user.type(dateInputs[1] as HTMLElement, '2027-12-31');
+    await user.click(screen.getByLabelText(/Tanggal Berakhir/i));
+    await user.click(screen.getByRole('button', { name: 'Next month' }));
+    await user.click(screen.getAllByRole('button', { name: '15' })[0]!);
 
     await user.click(screen.getByRole('button', { name: /Simpan Perpanjangan/i }));
 

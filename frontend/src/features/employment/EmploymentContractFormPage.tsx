@@ -14,6 +14,7 @@ import type {
   EmploymentContractRecord,
 } from '@/types/api';
 import {
+  DatePicker,
   ErrorState,
   FormField,
   LoadingState,
@@ -319,30 +320,53 @@ export default function EmploymentContractFormPage() {
                 <FormField
                   label="Tanggal Mulai"
                   required
+                  htmlFor="contract-start-date"
                   error={form.formState.errors.start_date?.message}
                 >
-                  <Input type="date" {...form.register('start_date')} />
+                  <DatePicker
+                    id="contract-start-date"
+                    value={form.watch('start_date') ?? ''}
+                    onChange={(val) =>
+                      form.setValue('start_date', val, { shouldValidate: true })
+                    }
+                    placeholder="Pilih tanggal mulai"
+                  />
                 </FormField>
 
                 <FormField
                   label="Tanggal Berakhir"
                   required={watchedType !== 'PKWTT'}
+                  htmlFor="contract-end-date"
                   hint={watchedType === 'PKWTT' ? 'Kosongkan untuk karyawan tetap (PKWTT)' : undefined}
                   error={form.formState.errors.end_date?.message}
                 >
-                  <Input
-                    type="date"
+                  <DatePicker
+                    id="contract-end-date"
+                    value={form.watch('end_date') ?? ''}
+                    onChange={(val) =>
+                      form.setValue('end_date', val, { shouldValidate: true })
+                    }
                     disabled={watchedType === 'PKWTT'}
-                    {...form.register('end_date')}
+                    placeholder="Pilih tanggal berakhir"
+                    allowClear
                   />
                 </FormField>
               </div>
 
               <FormField
                 label="Akhir Masa Percobaan (Opsional)"
+                htmlFor="contract-probation-end-date"
                 hint="PKWT tidak diperbolehkan memiliki masa percobaan sesuai regulasi."
               >
-                <Input type="date" {...form.register('probation_end_date')} />
+                <DatePicker
+                  id="contract-probation-end-date"
+                  value={form.watch('probation_end_date') ?? ''}
+                  onChange={(val) =>
+                    form.setValue('probation_end_date', val, { shouldValidate: true })
+                  }
+                  placeholder="Pilih akhir masa percobaan"
+                  allowClear
+                />
               </FormField>
 
               <FormField label="Catatan Kontrak">

@@ -26,7 +26,9 @@ import type {
   PositionItem,
 } from '@/types/api';
 import {
+  ActionMenu,
   DataTable,
+  DatePicker,
   EmptyState,
   ErrorState,
   FilterPanel,
@@ -346,34 +348,30 @@ export default function EmploymentTransactionsPage() {
       header: 'Aksi',
       className: 'text-right',
       render: (row) => (
-        <div className="flex items-center justify-end gap-1.5">
-          <Button variant="outline" size="sm" onClick={() => setSelectedTx(row)}>
-            <Eye className="h-3.5 w-3.5" />
-            Detail
-          </Button>
-          {canMutate && row.status === 'PENDING' ? (
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                className="border-emerald-200 text-emerald-700 hover:bg-emerald-50"
-                onClick={() => setDecisionTarget({ tx: row, decision: 'APPROVED' })}
-              >
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                Setujui
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="text-rose-600 hover:bg-rose-50"
-                onClick={() => setDecisionTarget({ tx: row, decision: 'REJECTED' })}
-              >
-                <XCircle className="h-3.5 w-3.5" />
-                Tolak
-              </Button>
-            </>
-          ) : null}
-        </div>
+        <ActionMenu
+          ariaLabel={`Aksi ${row.transaction_code}`}
+          items={[
+            {
+              label: 'Detail',
+              icon: <Eye className="h-3.5 w-3.5" />,
+              onClick: () => setSelectedTx(row),
+            },
+            {
+              label: 'Setujui',
+              icon: <CheckCircle2 className="h-3.5 w-3.5" />,
+              tone: 'primary',
+              hidden: !(canMutate && row.status === 'PENDING'),
+              onClick: () => setDecisionTarget({ tx: row, decision: 'APPROVED' }),
+            },
+            {
+              label: 'Tolak',
+              icon: <XCircle className="h-3.5 w-3.5" />,
+              tone: 'danger',
+              hidden: !(canMutate && row.status === 'PENDING'),
+              onClick: () => setDecisionTarget({ tx: row, decision: 'REJECTED' }),
+            },
+          ]}
+        />
       ),
     },
   ];
@@ -529,9 +527,17 @@ export default function EmploymentTransactionsPage() {
               <FormField
                 label="Tanggal Efektif"
                 required
+                htmlFor="tx-effective-date"
                 error={form.formState.errors.effective_date?.message}
               >
-                <Input type="date" {...form.register('effective_date')} />
+                <DatePicker
+                  id="tx-effective-date"
+                  value={form.watch('effective_date') ?? ''}
+                  onChange={(val) =>
+                    form.setValue('effective_date', val, { shouldValidate: true })
+                  }
+                  placeholder="Pilih tanggal efektif"
+                />
               </FormField>
             </div>
 

@@ -12,6 +12,7 @@ import type {
   ExpiringContractsSummary,
 } from '@/types/api';
 import {
+  ActionMenu,
   DataTable,
   EmptyState,
   ErrorState,
@@ -173,29 +174,24 @@ export default function ExpiringContractsDashboardPage() {
       key: 'actions',
       header: 'Tindak Lanjut',
       className: 'text-right',
-      render: (row) => (
-        <div className="flex items-center justify-end gap-1.5">
-          {canAction ? (
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={remindMutation.isPending}
-                onClick={() => remindMutation.mutate(row)}
-              >
-                <Bell className="h-3.5 w-3.5" />
-                Kirim Pengingat
-              </Button>
-              <Button size="sm" asChild>
-                <Link to={`/employment/contracts/${row.id}/renew`}>
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  Perpanjang
-                </Link>
-              </Button>
-            </>
-          ) : null}
-        </div>
-      ),
+      render: (row) =>
+        canAction ? (
+          <ActionMenu
+            ariaLabel={`Aksi ${row.employee_name}`}
+            items={[
+              {
+                label: 'Kirim Pengingat',
+                icon: <Bell className="h-3.5 w-3.5" />,
+                onClick: () => remindMutation.mutate(row),
+              },
+              {
+                label: 'Perpanjang',
+                icon: <RefreshCw className="h-3.5 w-3.5" />,
+                to: `/employment/contracts/${row.id}/renew`,
+              },
+            ]}
+          />
+        ) : null,
     },
   ];
 
@@ -222,7 +218,7 @@ export default function ExpiringContractsDashboardPage() {
       {/* Urgency KPI Strip */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
-          <CardContent className="p-4">
+          <CardContent className="p-4 pt-5 sm:p-5 sm:pt-5">
             <div className="text-xs font-medium text-slate-500">Kritis (≤ 14 Hari)</div>
             <div className="mt-1 text-2xl font-bold tabular-nums text-rose-600">
               {summary?.critical_14d ?? 0}
@@ -230,7 +226,7 @@ export default function ExpiringContractsDashboardPage() {
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="p-4">
+          <CardContent className="p-4 pt-5 sm:p-5 sm:pt-5">
             <div className="text-xs font-medium text-slate-500">Segera (15 – 30 Hari)</div>
             <div className="mt-1 text-2xl font-bold tabular-nums text-amber-600">
               {summary?.soon_30d ?? 0}
@@ -238,7 +234,7 @@ export default function ExpiringContractsDashboardPage() {
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="p-4">
+          <CardContent className="p-4 pt-5 sm:p-5 sm:pt-5">
             <div className="text-xs font-medium text-slate-500">Mendatang (31 – 60 Hari)</div>
             <div className="mt-1 text-2xl font-bold tabular-nums text-indigo-600">
               {summary?.upcoming_60d ?? 0}
@@ -246,7 +242,7 @@ export default function ExpiringContractsDashboardPage() {
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="p-4">
+          <CardContent className="p-4 pt-5 sm:p-5 sm:pt-5">
             <div className="text-xs font-medium text-slate-500">Perencanaan (61 – 90 Hari)</div>
             <div className="mt-1 text-2xl font-bold tabular-nums text-slate-700">
               {summary?.upcoming_90d ?? 0}

@@ -116,7 +116,8 @@ describe('ExpiringContractsDashboardPage (SCR-HR03-04)', () => {
     expect(screen.getByText('T-30 hari')).toBeInTheDocument();
     expect(screen.getByText('T-14 hari')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Kirim Pengingat/i }));
+    await user.click(screen.getByRole('button', { name: 'Aksi Budi Santoso' }));
+    await user.click(screen.getByRole('menuitem', { name: /Kirim Pengingat/i }));
     await waitFor(() => {
       expect(mockApiRequest).toHaveBeenCalledWith(
         '/employment/contracts/ec-2/remind',

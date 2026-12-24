@@ -44,6 +44,11 @@ export function formatDateTimeDMY(value?: string | Date | null): string {
   return `${pad2(parsed.getDate())}/${pad2(parsed.getMonth() + 1)}/${parsed.getFullYear()} ${pad2(parsed.getHours())}:${pad2(parsed.getMinutes())}`;
 }
 
+/** Replace any embedded `YYYY-MM-DD` dates in free text with `DD/MM/YYYY`. */
+export function formatEmbeddedDatesDMY(text: string): string {
+  return text.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, '$3/$2/$1');
+}
+
 /** Return the current local month in `YYYY-MM` format. */
 export function currentMonthIso(): string {
   const now = new Date();
