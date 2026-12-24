@@ -1,3 +1,4 @@
+export * from './ActionMenu';
 export * from './ConfirmationDialog';
 export * from './DataTable';
 export * from './DatePicker';
@@ -8,6 +9,7 @@ export * from './FileDropzone';
 export * from './FilterPanel';
 export * from './FormField';
 export * from './LoadingState';
+export * from './MoneyInput';
 export * from './MonthYearPicker';
 export * from './PageHeader';
 export * from './Pagination';
