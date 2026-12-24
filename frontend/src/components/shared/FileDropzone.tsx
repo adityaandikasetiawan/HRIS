@@ -3,6 +3,7 @@ import { FileSpreadsheet, UploadCloud, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface FileDropzoneProps {
+  id?: string;
   accept?: string;
   onFileSelect: (file: File) => void;
   fileName?: string | null;
@@ -14,6 +15,7 @@ interface FileDropzoneProps {
 }
 
 export function FileDropzone({
+  id,
   accept,
   onFileSelect,
   fileName,
@@ -80,6 +82,7 @@ export function FileDropzone({
     >
       <input
         ref={inputRef}
+        id={id}
         type="file"
         accept={accept}
         disabled={disabled}

@@ -98,7 +98,8 @@ describe('ExpiringDocumentsPage (SCR-HR04-06)', () => {
     expect(await screen.findByText('Sertifikat K3 Umum')).toBeInTheDocument();
     expect(screen.getByText('T-18 hari')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Kirim Pengingat/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Aksi Sertifikat K3 Umum' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Kirim Pengingat/i }));
 
     await waitFor(() => {
       expect(mockApiRequest).toHaveBeenCalledWith('/documents/doc-exp-1/remind', { method: 'POST' });

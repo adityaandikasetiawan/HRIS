@@ -3,12 +3,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Eye, FilePlus2, Lock } from 'lucide-react';
 import { useAuth } from '@/app/auth-context';
 import {
+  ActionMenu,
   DataTable,
+  DatePicker,
   EmptyState,
   ErrorState,
   FormField,
   LoadingState,
   PageHeader,
+  SearchableSelect,
   type ColumnDef,
 } from '@/components/shared';
 import { Badge } from '@/components/ui/badge';
@@ -53,7 +56,7 @@ export default function GenerateLetterPage() {
   const [employeeId, setEmployeeId] = useState('');
   const [title, setTitle] = useState('');
   const [effectiveDate, setEffectiveDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [classification, setClassification] = useState<DocumentClassification>('TERBATAS');
+  const [classification, setClassification] = useState<DocumentClassification | ''>('');
   const [customValues, setCustomValues] = useState<Record<string, string>>({});
   const [snapshotTarget, setSnapshotTarget] = useState<GeneratedLetterItem | null>(null);
 
@@ -108,7 +111,7 @@ export default function GenerateLetterPage() {
             employee_id: employeeId,
             title: title.trim() || undefined,
             effective_date: effectiveDate || null,
-            classification,
+            classification: classification || undefined,
             custom_values: customValues,
           },
         })
@@ -180,10 +183,16 @@ export default function GenerateLetterPage() {
       key: 'actions',
       header: 'Aksi',
       render: (row) => (
-        <Button variant="outline" size="sm" onClick={() => setSnapshotTarget(row)}>
-          <Eye className="mr-1 h-3.5 w-3.5" />
-          Lihat Snapshot
-        </Button>
+        <ActionMenu
+          ariaLabel={`Aksi ${row.letter_number}`}
+          items={[
+            {
+              label: 'Lihat Snapshot',
+              icon: <Eye className="h-3.5 w-3.5" />,
+              onClick: () => setSnapshotTarget(row),
+            },
+          ]}
+        />
       ),
     },
   ];
@@ -215,40 +224,38 @@ export default function GenerateLetterPage() {
             >
               <div className="grid gap-4 md:grid-cols-2">
                 <FormField label="Template Surat" required htmlFor="gen-template">
-                  <select
+                  <SearchableSelect
                     id="gen-template"
+                    ariaLabel="Template Surat"
                     value={templateId}
-                    onChange={(e) => {
-                      setTemplateId(e.target.value);
+                    onChange={(val) => {
+                      setTemplateId(val);
                       setCustomValues({});
                     }}
-                    required
-                    className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                  >
-                    <option value="">Pilih template...</option>
-                    {(templatesQuery.data ?? []).map((tpl) => (
-                      <option key={tpl.id} value={tpl.id}>
-                        {tpl.name} ({tpl.code} · v{tpl.current_version})
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="Pilih template..."
+                    searchPlaceholder="Cari template..."
+                    options={(templatesQuery.data ?? []).map((tpl) => ({
+                      value: tpl.id,
+                      label: tpl.name,
+                      description: `${tpl.code} · v${tpl.current_version}`,
+                    }))}
+                  />
                 </FormField>
 
                 <FormField label="Karyawan" required htmlFor="gen-employee">
-                  <select
+                  <SearchableSelect
                     id="gen-employee"
+                    ariaLabel="Karyawan"
                     value={employeeId}
-                    onChange={(e) => setEmployeeId(e.target.value)}
-                    required
-                    className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                  >
-                    <option value="">Pilih karyawan...</option>
-                    {(employeesQuery.data ?? []).map((emp) => (
-                      <option key={emp.id} value={emp.id}>
-                        {emp.full_name} ({emp.employee_number})
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setEmployeeId}
+                    placeholder="Pilih karyawan..."
+                    searchPlaceholder="Cari nama atau NIK..."
+                    options={(employeesQuery.data ?? []).map((emp) => ({
+                      value: emp.id,
+                      label: emp.full_name,
+                      description: emp.employee_number,
+                    }))}
+                  />
                 </FormField>
               </div>
 
@@ -262,24 +269,28 @@ export default function GenerateLetterPage() {
                   />
                 </FormField>
                 <FormField label="Tanggal Efektif" htmlFor="gen-effective">
-                  <Input
+                  <DatePicker
                     id="gen-effective"
-                    type="date"
                     value={effectiveDate}
-                    onChange={(e) => setEffectiveDate(e.target.value)}
+                    onChange={setEffectiveDate}
+                    placeholder="Pilih tanggal efektif"
+                    allowClear
                   />
                 </FormField>
                 <FormField label="Klasifikasi Akses" htmlFor="gen-class">
-                  <select
+                  <SearchableSelect
                     id="gen-class"
+                    ariaLabel="Klasifikasi Akses"
                     value={classification}
-                    onChange={(e) => setClassification(e.target.value as DocumentClassification)}
-                    className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                  >
-                    <option value="UMUM">Umum</option>
-                    <option value="TERBATAS">Terbatas</option>
-                    <option value="RAHASIA">Rahasia</option>
-                  </select>
+                    onChange={(val) => setClassification(val as DocumentClassification)}
+                    placeholder="Pilih klasifikasi..."
+                    searchPlaceholder="Cari klasifikasi..."
+                    options={[
+                      { value: 'UMUM', label: 'Umum' },
+                      { value: 'TERBATAS', label: 'Terbatas' },
+                      { value: 'RAHASIA', label: 'Rahasia' },
+                    ]}
+                  />
                 </FormField>
               </div>
 

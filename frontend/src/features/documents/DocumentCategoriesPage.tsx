@@ -3,12 +3,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pencil, Plus } from 'lucide-react';
 import { useAuth } from '@/app/auth-context';
 import {
+  ActionMenu,
   DataTable,
   EmptyState,
   ErrorState,
   FormField,
   LoadingState,
   PageHeader,
+  SearchableSelect,
   type ColumnDef,
 } from '@/components/shared';
 import { Badge } from '@/components/ui/badge';
@@ -36,7 +38,7 @@ interface CategoryFormState {
   code: string;
   name: string;
   description: string;
-  default_classification: DocumentClassification;
+  default_classification: DocumentClassification | '';
   retention_years: number;
   requires_expiry: boolean;
 }
@@ -45,7 +47,7 @@ const INITIAL_FORM: CategoryFormState = {
   code: '',
   name: '',
   description: '',
-  default_classification: 'UMUM',
+  default_classification: '',
   retention_years: 5,
   requires_expiry: false,
 };
@@ -75,7 +77,7 @@ export default function DocumentCategoriesPage() {
             body: {
               name: form.name,
               description: form.description,
-              default_classification: form.default_classification,
+              default_classification: form.default_classification || undefined,
               retention_years: Number(form.retention_years),
               requires_expiry: form.requires_expiry,
             },
@@ -89,7 +91,7 @@ export default function DocumentCategoriesPage() {
             code: form.code,
             name: form.name,
             description: form.description,
-            default_classification: form.default_classification,
+            default_classification: form.default_classification || undefined,
             retention_years: Number(form.retention_years),
             requires_expiry: form.requires_expiry,
           },
@@ -183,10 +185,16 @@ export default function DocumentCategoriesPage() {
             key: 'actions',
             header: 'Aksi',
             render: (row: DocumentCategoryItem) => (
-              <Button variant="outline" size="sm" onClick={() => openEdit(row)}>
-                <Pencil className="mr-1 h-3.5 w-3.5" />
-                Ubah
-              </Button>
+              <ActionMenu
+                ariaLabel={`Aksi ${row.name}`}
+                items={[
+                  {
+                    label: 'Ubah',
+                    icon: <Pencil className="h-3.5 w-3.5" />,
+                    onClick: () => openEdit(row),
+                  },
+                ]}
+              />
             ),
           },
         ]
@@ -275,21 +283,23 @@ export default function DocumentCategoriesPage() {
             </FormField>
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField label="Klasifikasi Default" required htmlFor="cat-class">
-                <select
+                <SearchableSelect
                   id="cat-class"
                   value={form.default_classification}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setForm((f) => ({
                       ...f,
-                      default_classification: e.target.value as DocumentClassification,
+                      default_classification: val as DocumentClassification,
                     }))
                   }
-                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                >
-                  <option value="UMUM">Umum</option>
-                  <option value="TERBATAS">Terbatas</option>
-                  <option value="RAHASIA">Rahasia</option>
-                </select>
+                  placeholder="Pilih klasifikasi..."
+                  searchPlaceholder="Cari klasifikasi..."
+                  options={[
+                    { value: 'UMUM', label: 'Umum' },
+                    { value: 'TERBATAS', label: 'Terbatas' },
+                    { value: 'RAHASIA', label: 'Rahasia' },
+                  ]}
+                />
               </FormField>
               <FormField label="Masa Retensi (Tahun)" required htmlFor="cat-ret">
                 <Input

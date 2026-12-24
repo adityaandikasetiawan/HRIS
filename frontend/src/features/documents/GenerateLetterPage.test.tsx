@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '@/components/ui/toast';
@@ -110,12 +110,17 @@ describe('GenerateLetterPage (SCR-HR04-05)', () => {
     expect(await screen.findByText('DOC/SK-PROMOSI/2026/001')).toBeInTheDocument();
     expect(screen.getByText(/v1 \(Immutable\)/i)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Lihat Snapshot/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Aksi DOC/SK-PROMOSI/2026/001' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Lihat Snapshot/i }));
     expect(await screen.findByText('Isi surat versi 1 terkunci')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Tutup' }));
 
-    fireEvent.change(screen.getByLabelText(/Template Surat/i), { target: { value: 'tpl-1' } });
-    fireEvent.change(screen.getByLabelText(/Karyawan/i), { target: { value: 'emp-1' } });
+    fireEvent.click(screen.getByLabelText(/Template Surat/i));
+    fireEvent.click(within(screen.getByRole('listbox')).getByText('SK Promosi'));
+
+    fireEvent.click(screen.getByLabelText(/Karyawan/i));
+    fireEvent.click(within(screen.getByRole('listbox')).getByText('Rina Wijaya'));
+
     fireEvent.click(screen.getByRole('button', { name: /Terbitkan Surat/i }));
 
     await waitFor(() => {
