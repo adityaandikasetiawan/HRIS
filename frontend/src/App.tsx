@@ -28,6 +28,7 @@ const OvertimePage = lazy(() => import('@/features/overtime/OvertimePage'));
 const PayrollPage = lazy(() => import('@/features/payroll/PayrollPage'));
 const ReimbursementPage = lazy(() => import('@/features/reimbursement/ReimbursementPage'));
 const AssetsPage = lazy(() => import('@/features/assets/AssetsPage'));
+const AssetHistoryPage = lazy(() => import('@/features/assets/AssetHistoryPage'));
 const TasksPage = lazy(() => import('@/features/tasks/TasksPage'));
 const CareerPage = lazy(() => import('@/features/career/CareerPage'));
 const RecruitmentPage = lazy(() => import('@/features/recruitment/RecruitmentPage'));
@@ -234,6 +235,16 @@ export default function App() {
             <ProtectedRoute requiredPermission="asset.read">
               <LazyRoute>
                 <AssetsPage />
+              </LazyRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="inventory/:id/history"
+          element={
+            <ProtectedRoute requiredPermission="asset.read">
+              <LazyRoute>
+                <AssetHistoryPage />
               </LazyRoute>
             </ProtectedRoute>
           }

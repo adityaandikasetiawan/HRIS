@@ -15,6 +15,7 @@ import type {
   ExpiringContractItem,
 } from '@/types/api';
 import {
+  ActionMenu,
   ConfirmationDialog,
   DataTable,
   EmptyState,
@@ -31,7 +32,6 @@ import {
 } from '@/components/shared';
 import { UserAvatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
-import { Tooltip } from '@/components/ui/tooltip';
 import {
   Dialog,
   DialogContent,
@@ -385,88 +385,41 @@ export function EmployeeListPage() {
       header: 'Actions',
       className: 'text-right',
       render: (e) => (
-        <div className="flex justify-end gap-0.5">
-          <Tooltip content="View profile">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8 text-slate-500 hover:bg-indigo-50 hover:text-indigo-700"
-              asChild
-            >
-              <Link
-                to={`/employees/${e.id}`}
-                aria-label={`View ${e.full_name}`}
-              >
-                <Eye className="h-4 w-4" />
-              </Link>
-            </Button>
-          </Tooltip>
-          <Tooltip content="Employment history">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8 text-slate-500 hover:bg-sky-50 hover:text-sky-700"
-              asChild
-            >
-              <Link
-                to={`/employees/${e.id}/history`}
-                aria-label={`History for ${e.full_name}`}
-              >
-                <History className="h-4 w-4" />
-              </Link>
-            </Button>
-          </Tooltip>
-          {canUpdate ? (
-            <>
-              <Tooltip content="Edit employee">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 text-slate-500 hover:bg-indigo-50 hover:text-indigo-700"
-                  asChild
-                >
-                  <Link
-                    to={`/employees/${e.id}/edit`}
-                    aria-label={`Edit ${e.full_name}`}
-                  >
-                    <Edit2 className="h-4 w-4" />
-                  </Link>
-                </Button>
-              </Tooltip>
-              <Tooltip content="Employment & placement">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 text-slate-500 hover:bg-violet-50 hover:text-violet-700"
-                  asChild
-                >
-                  <Link
-                    to={`/employees/${e.id}/placement`}
-                    aria-label={`Placement for ${e.full_name}`}
-                  >
-                    <Briefcase className="h-4 w-4" />
-                  </Link>
-                </Button>
-              </Tooltip>
-              <Tooltip content={e.is_active ? 'Deactivate employee' : 'Activate employee'}>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className={
-                    e.is_active
-                      ? 'h-8 w-8 text-slate-400 hover:bg-amber-50 hover:text-amber-700'
-                      : 'h-8 w-8 text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700'
-                  }
-                  onClick={() => setStatusTarget(e)}
-                  aria-label={e.is_active ? `Deactivate ${e.full_name}` : `Activate ${e.full_name}`}
-                >
-                  <Power className="h-4 w-4" />
-                </Button>
-              </Tooltip>
-            </>
-          ) : null}
-        </div>
+        <ActionMenu
+          ariaLabel={`Actions for ${e.full_name}`}
+          items={[
+            {
+              label: 'View profile',
+              icon: <Eye className="h-3.5 w-3.5" />,
+              to: `/employees/${e.id}`,
+            },
+            {
+              label: 'Employment history',
+              icon: <History className="h-3.5 w-3.5" />,
+              to: `/employees/${e.id}/history`,
+            },
+            {
+              label: 'Edit employee',
+              icon: <Edit2 className="h-3.5 w-3.5" />,
+              to: `/employees/${e.id}/edit`,
+              hidden: !canUpdate,
+            },
+            {
+              label: 'Employment & placement',
+              icon: <Briefcase className="h-3.5 w-3.5" />,
+              to: `/employees/${e.id}/placement`,
+              tone: 'primary',
+              hidden: !canUpdate,
+            },
+            {
+              label: e.is_active ? 'Deactivate employee' : 'Activate employee',
+              icon: <Power className="h-3.5 w-3.5" />,
+              tone: e.is_active ? 'warning' : 'default',
+              hidden: !canUpdate,
+              onClick: () => setStatusTarget(e),
+            },
+          ]}
+        />
       ),
     },
   ];

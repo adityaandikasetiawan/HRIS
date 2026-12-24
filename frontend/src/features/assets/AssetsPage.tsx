@@ -7,6 +7,7 @@ import { z } from 'zod';
 import {
   Download,
   Edit2,
+  History,
   Laptop,
   Plus,
   RotateCcw,
@@ -20,12 +21,15 @@ import type {
   EmployeeListItem,
 } from '@/types/api';
 import {
+  ActionMenu,
   DataTable,
+  DatePicker,
   EmptyState,
   ErrorState,
   FilterPanel,
   FormField,
   LoadingState,
+  MoneyInput,
   PageHeader,
   Pagination,
   SearchableSelect,
@@ -88,10 +92,6 @@ const editAssetSchema = z.object({
 type CreateAssetValues = z.infer<typeof createAssetSchema>;
 type EditAssetValues = z.infer<typeof editAssetSchema>;
 
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
 export function AssetsPage() {
   const { hasPermission } = useAuth();
   const { notifySuccess, notifyError } = useToast();
@@ -112,7 +112,7 @@ export function AssetsPage() {
   const [editTarget, setEditTarget] = useState<AssetItem | null>(null);
   const [assignTarget, setAssignTarget] = useState<AssetItem | null>(null);
   const [assignEmployeeId, setAssignEmployeeId] = useState('');
-  const [assignDate, setAssignDate] = useState(todayIso());
+  const [assignDate, setAssignDate] = useState('');
   const [assignNotes, setAssignNotes] = useState('');
 
   const [returnTarget, setReturnTarget] = useState<AssetItem | null>(null);
@@ -157,7 +157,7 @@ export function AssetsPage() {
       category: '',
       serial_number: '',
       brand_model: '',
-      purchase_date: todayIso(),
+      purchase_date: '',
       purchase_value: 0,
       condition: '',
       notes: '',
@@ -248,7 +248,7 @@ export function AssetsPage() {
   const handleExport = async () => {
     try {
       await apiDownload(`/assets/export${buildQueryString(filterParams)}`, 'assets.xlsx');
-      notifySuccess('Assets CSV exported');
+      notifySuccess('Assets exported');
     } catch (err) {
       notifyError('Export failed', err instanceof ApiError ? err.message : undefined);
     }
@@ -333,74 +333,64 @@ export function AssetsPage() {
       sortKey: 'status',
       render: (r) => <StatusBadge status={r.status} />,
     },
-    ...(canUpdate
-      ? [
-          {
-            key: 'actions',
-            header: 'Actions',
-            className: 'text-right',
-            render: (r: AssetItem) => (
-              <div className="flex justify-end gap-1">
-                {r.status === 'AVAILABLE' ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="text-indigo-700 hover:bg-indigo-50"
-                    onClick={() => {
-                      setAssignEmployeeId('');
-                      setAssignDate(todayIso());
-                      setAssignNotes('');
-                      setAssignTarget(r);
-                    }}
-                  >
-                    <UserPlus className="h-3.5 w-3.5" />
-                    Assign
-                  </Button>
-                ) : null}
-                {r.status === 'ASSIGNED' ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="text-amber-700 hover:bg-amber-50"
-                    onClick={() => {
-                      setReturnCondition(r.condition);
-                      setReturnNotes('');
-                      setReturnTarget(r);
-                    }}
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    Return
-                  </Button>
-                ) : null}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                  onClick={() => {
-                    setEditTarget(r);
-                    editForm.reset({
-                      asset_name: r.asset_name,
-                      category: r.category,
-                      serial_number: r.serial_number ?? '',
-                      brand_model: r.brand_model ?? '',
-                      purchase_value: r.purchase_value,
-                      condition: r.condition,
-                      status: r.status,
-                      notes: r.notes ?? '',
-                    });
-                  }}
-                >
-                  <Edit2 className="h-3.5 w-3.5" />
-                  Edit
-                </Button>
-              </div>
-            ),
-          },
-        ]
-      : []),
+    {
+      key: 'actions',
+      header: 'Actions',
+      className: 'text-right',
+      render: (r: AssetItem) => (
+        <ActionMenu
+          ariaLabel={`Actions for ${r.asset_code}`}
+          items={[
+            {
+              label: 'History',
+              icon: <History className="h-3.5 w-3.5" />,
+              to: `/inventory/${r.id}/history`,
+            },
+            {
+              label: 'Assign',
+              icon: <UserPlus className="h-3.5 w-3.5" />,
+              tone: 'primary',
+              hidden: !(canUpdate && r.status === 'AVAILABLE'),
+              onClick: () => {
+                setAssignEmployeeId('');
+                setAssignDate('');
+                setAssignNotes('');
+                setAssignTarget(r);
+              },
+            },
+            {
+              label: 'Return',
+              icon: <RotateCcw className="h-3.5 w-3.5" />,
+              tone: 'warning',
+              hidden: !(canUpdate && r.status === 'ASSIGNED'),
+              onClick: () => {
+                setReturnCondition(r.condition);
+                setReturnNotes('');
+                setReturnTarget(r);
+              },
+            },
+            {
+              label: 'Edit',
+              icon: <Edit2 className="h-3.5 w-3.5" />,
+              hidden: !canUpdate,
+              onClick: () => {
+                setEditTarget(r);
+                editForm.reset({
+                  asset_name: r.asset_name,
+                  category: r.category,
+                  serial_number: r.serial_number ?? '',
+                  brand_model: r.brand_model ?? '',
+                  purchase_value: r.purchase_value,
+                  condition: r.condition,
+                  status: r.status,
+                  notes: r.notes ?? '',
+                });
+              },
+            },
+          ]}
+        />
+      ),
+    },
   ];
 
   const hasFilters = Boolean(search || statusFilter || categoryFilter);
@@ -426,7 +416,7 @@ export function AssetsPage() {
                     category: '',
                     serial_number: '',
                     brand_model: '',
-                    purchase_date: todayIso(),
+                    purchase_date: '',
                     purchase_value: 0,
                     condition: '',
                     notes: '',
@@ -530,7 +520,7 @@ export function AssetsPage() {
 
       {/* Add Asset Modal */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent>
+        <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>Register New Asset</DialogTitle>
             <DialogDescription>Add hardware or equipment to company inventory.</DialogDescription>
@@ -588,10 +578,23 @@ export function AssetsPage() {
 
             <div className="grid gap-3 sm:grid-cols-3">
               <FormField label="Purchase Date" htmlFor="ast-date">
-                <Input id="ast-date" type="date" {...createForm.register('purchase_date')} />
+                <DatePicker
+                  id="ast-date"
+                  value={createForm.watch('purchase_date') ?? ''}
+                  onChange={(val) =>
+                    createForm.setValue('purchase_date', val, { shouldValidate: true })
+                  }
+                  allowClear
+                />
               </FormField>
               <FormField label="Value (IDR)" htmlFor="ast-val">
-                <Input id="ast-val" type="number" {...createForm.register('purchase_value')} />
+                <MoneyInput
+                  id="ast-val"
+                  value={createForm.watch('purchase_value')}
+                  onChange={(num) =>
+                    createForm.setValue('purchase_value', num, { shouldValidate: true })
+                  }
+                />
               </FormField>
               <FormField label="Condition" htmlFor="ast-cond" required error={createForm.formState.errors.condition?.message}>
                 <SearchableSelect
@@ -632,7 +635,7 @@ export function AssetsPage() {
 
       {/* Edit Asset Modal */}
       <Dialog open={Boolean(editTarget)} onOpenChange={(open) => !open && setEditTarget(null)}>
-        <DialogContent>
+        <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>Edit Asset — {editTarget?.asset_code}</DialogTitle>
             <DialogDescription>Update asset specifications, condition, or status.</DialogDescription>
@@ -673,7 +676,13 @@ export function AssetsPage() {
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
               <FormField label="Value (IDR)" htmlFor="edit-ast-val">
-                <Input id="edit-ast-val" type="number" {...editForm.register('purchase_value')} />
+                <MoneyInput
+                  id="edit-ast-val"
+                  value={editForm.watch('purchase_value')}
+                  onChange={(num) =>
+                    editForm.setValue('purchase_value', num, { shouldValidate: true })
+                  }
+                />
               </FormField>
               <FormField label="Condition" htmlFor="edit-ast-cond" required>
                 <SearchableSelect
@@ -730,7 +739,7 @@ export function AssetsPage() {
 
       {/* Assign Asset Modal */}
       <Dialog open={Boolean(assignTarget)} onOpenChange={(open) => !open && setAssignTarget(null)}>
-        <DialogContent>
+        <DialogContent className="max-w-xl">
           <DialogHeader>
             <DialogTitle>Assign Asset</DialogTitle>
             <DialogDescription>
@@ -753,11 +762,11 @@ export function AssetsPage() {
               />
             </FormField>
             <FormField label="Assignment Date" htmlFor="assign-date">
-              <Input
+              <DatePicker
                 id="assign-date"
-                type="date"
                 value={assignDate}
-                onChange={(e) => setAssignDate(e.target.value)}
+                onChange={setAssignDate}
+                allowClear
               />
             </FormField>
             <FormField label="Handover Notes" htmlFor="assign-notes">
@@ -786,7 +795,7 @@ export function AssetsPage() {
 
       {/* Return Asset Modal */}
       <Dialog open={Boolean(returnTarget)} onOpenChange={(open) => !open && setReturnTarget(null)}>
-        <DialogContent>
+        <DialogContent className="max-w-xl">
           <DialogHeader>
             <DialogTitle>Return Asset to Inventory</DialogTitle>
             <DialogDescription>

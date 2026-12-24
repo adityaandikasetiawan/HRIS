@@ -679,6 +679,27 @@ export interface AssetOverview {
   total_value: number;
 }
 
+export interface AssetHistoryItem {
+  id: string;
+  asset_id: string;
+  event_type: 'REGISTERED' | 'UPDATED' | 'ASSIGNED' | 'RETURNED' | string;
+  event_date: string;
+  employee_id: string | null;
+  employee_number: string | null;
+  employee_name: string | null;
+  condition: string | null;
+  status: string | null;
+  notes: string | null;
+  changed_by: string | null;
+  changed_by_name: string | null;
+  created_at: string;
+}
+
+export interface AssetHistoryResponse {
+  asset: AssetItem;
+  history: AssetHistoryItem[];
+}
+
 export interface TaskItem {
   id: string;
   task_code: string;

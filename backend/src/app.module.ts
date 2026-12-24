@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AssetsModule } from './assets/assets.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { DatabaseModule } from './database/database.module';
@@ -15,6 +16,7 @@ import { UsersModule } from './users/users.module';
     UsersModule,
     OrganizationModule,
     EmployeesModule,
+    AssetsModule,
   ],
   controllers: [HealthController],
 })
