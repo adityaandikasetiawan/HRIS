@@ -120,7 +120,7 @@ export class DocumentsService {
       }
       return {
         canAccess: false,
-        reason: 'Dokumen Umum hanya dapat dibaca oleh HR atau karyawan pemilik (BL-04-02).',
+ reason: 'Dokumen Umum hanya dapat dibaca oleh HR atau karyawan pemilik.',
       };
     }
 
@@ -130,7 +130,7 @@ export class DocumentsService {
       }
       return {
         canAccess: false,
-        reason: 'Klasifikasi Terbatas hanya dapat diakses oleh HRM atau HRD (BL-04-02).',
+ reason: 'Klasifikasi Terbatas hanya dapat diakses oleh HRM atau HRD.',
       };
     }
 
@@ -143,7 +143,7 @@ export class DocumentsService {
     }
     return {
       canAccess: false,
-      reason: `Klasifikasi Rahasia hanya untuk HRD atau peran ditunjuk (${allowedRoles.join(', ') || 'HRD'}) (BL-04-02).`,
+ reason: `Klasifikasi Rahasia hanya untuk HRD atau peran ditunjuk (${allowedRoles.join(', ') || 'HRD'}).`,
     };
   }
 
@@ -849,7 +849,7 @@ export class DocumentsService {
       throw new UnprocessableEntityException({
         code: 'MALWARE_DETECTED',
         message:
-          'Berkas ditolak oleh pemindai keamanan: terindikasi konten berbahaya (BL-04-01).',
+ 'Berkas ditolak oleh pemindai keamanan: terindikasi konten berbahaya.',
       });
     }
     if (
@@ -862,7 +862,7 @@ export class DocumentsService {
       throw new UnprocessableEntityException({
         code: 'CONTENT_VALIDATION_FAILED',
         message:
-          'Berkas ditolak: isi file terdeteksi sebagai executable/skrip berbahaya, tidak sesuai tipe dokumen yang diizinkan (BL-04-01).',
+ 'Berkas ditolak: isi file terdeteksi sebagai executable/skrip berbahaya, tidak sesuai tipe dokumen yang diizinkan.',
       });
     }
 
@@ -871,7 +871,7 @@ export class DocumentsService {
       throw new UnprocessableEntityException({
         code: 'CONTENT_VALIDATION_FAILED',
         message:
-          'Berkas ditolak: magic bytes / isi berkas tidak cocok dengan ekstensi atau tipe MIME yang diizinkan (BL-04-01).',
+ 'Berkas ditolak: magic bytes / isi berkas tidak cocok dengan ekstensi atau tipe MIME yang diizinkan.',
       });
     }
 
@@ -880,7 +880,7 @@ export class DocumentsService {
       throw new UnprocessableEntityException({
         code: 'VALIDATION_ERROR',
         message:
-          'Dokumen klasifikasi Rahasia wajib menentukan minimal satu peran yang ditunjuk (BL-04-02).',
+ 'Dokumen klasifikasi Rahasia wajib menentukan minimal satu peran yang ditunjuk.',
       });
     }
     if (cat.requires_expiry && !dto.expiry_date) {

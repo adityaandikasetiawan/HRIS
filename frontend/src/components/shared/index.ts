@@ -1,4 +1,5 @@
 export * from './ActionMenu';
+export * from './ColorPicker';
 export * from './ConfirmationDialog';
 export * from './DataTable';
 export * from './DatePicker';
@@ -17,3 +18,5 @@ export * from './SearchableSelect';
 export * from './SearchInput';
 export * from './SegmentedFilter';
 export * from './StatusBadge';
+export * from './TimePicker';
+export * from './YearPicker';

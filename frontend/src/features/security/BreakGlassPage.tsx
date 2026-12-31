@@ -76,7 +76,7 @@ export function BreakGlassPage() {
     onSuccess: () => {
       notifySuccess(
         'Break-glass request submitted',
-        'Awaiting Tenant Administrator approval (maker-checker BL-39-07).'
+ 'Awaiting Tenant Administrator approval (maker-checker).'
       );
       setRequestOpen(false);
       setIncidentTicket('');
@@ -187,7 +187,7 @@ export function BreakGlassPage() {
               disabled={isSelf || approveMutation.isPending}
               title={
                 isSelf
-                  ? 'Maker-checker rule (BL-39-06/07): requester cannot approve their own request'
+ ? 'Maker-checker rule (07): requester cannot approve their own request'
                   : 'Approve break-glass access'
               }
               onClick={() => approveMutation.mutate(row.id)}
@@ -220,7 +220,7 @@ export function BreakGlassPage() {
     <div className="space-y-5">
       <PageHeader
         title="Emergency Break-Glass Access"
-        description="Time-limited emergency elevation requiring tenant maker-checker approval. All actions are specially tagged in Audit Logs (BL-39-07)."
+ description="Time-limited emergency elevation requiring tenant maker-checker approval. All actions are specially tagged in Audit Logs."
         actions={
           canRequest ? (
             <Button type="button" onClick={() => setRequestOpen(true)}>

@@ -382,7 +382,7 @@ export default function EmploymentTransactionsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Transaksi Kepegawaian"
-        description="Kelola Mutasi, Promosi, Demosi, dan Perubahan Status. Persetujuan otomatis menutup catatan employment lama pada H-1 tanggal efektif (BL-03-02)."
+ description="Kelola Mutasi, Promosi, Demosi, dan Perubahan Status. Persetujuan otomatis menutup catatan employment lama pada H-1 tanggal efektif."
         actions={
           <>
             <Button variant="outline" asChild>
@@ -683,7 +683,7 @@ export default function EmploymentTransactionsPage() {
             <div className="space-y-4">
               {decisionTarget.decision === 'APPROVED' ? (
                 <div className="rounded-lg border border-indigo-200 bg-indigo-50/60 p-3 text-xs text-indigo-950">
-                  <p className="font-semibold">Dampak Otomatis Persetujuan (BL-03-02 &amp; BL-03-05):</p>
+ <p className="font-semibold">Dampak Otomatis Persetujuan (amp;):</p>
                   <ul className="mt-1 list-disc space-y-0.5 pl-4">
                     <li>
                       Catatan employment lama ditutup otomatis pada{' '}

@@ -117,12 +117,10 @@ describe('ShiftRosterPage (SCR-HR10-02 · BL-10-01)', () => {
     expect(screen.getByText(/Melebihi batas 12 jam kerja berturut-turut/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Tugaskan Shift/i }));
-    fireEvent.change(document.getElementById('roster-employee') as HTMLSelectElement, {
-      target: { value: 'emp-1' },
-    });
-    fireEvent.change(document.getElementById('roster-shift') as HTMLSelectElement, {
-      target: { value: 'shift-1' },
-    });
+    fireEvent.click(document.getElementById('roster-employee') as HTMLButtonElement);
+    fireEvent.click(screen.getByText(/Budi Santoso \(EMP-001\)/i));
+    fireEvent.click(document.getElementById('roster-shift') as HTMLButtonElement);
+    fireEvent.click(screen.getByText(/EXT-14 — Shift Extended 14 Jam/i));
     fireEvent.click(screen.getByRole('button', { name: /Simpan Penugasan/i }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/Peringatan Batas Jam Kerja/i);

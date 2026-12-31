@@ -67,18 +67,11 @@ export function Sidebar({ openMobile, onCloseMobile }: SidebarProps) {
 
   useEffect(() => {
     const activeKeys = collectActiveGroupKeys(navItems, activePath);
-    if (activeKeys.length === 0) return;
-    setExpandedGroups((prev) => {
-      let changed = false;
-      const next = { ...prev };
-      for (const key of activeKeys) {
-        if (!next[key]) {
-          next[key] = true;
-          changed = true;
-        }
-      }
-      return changed ? next : prev;
-    });
+    const next: Record<string, boolean> = {};
+    for (const key of activeKeys) {
+      next[key] = true;
+    }
+    setExpandedGroups(next);
   }, [navItems, activePath]);
 
   const toggleGroup = (key: string) => {
@@ -176,18 +169,26 @@ export function Sidebar({ openMobile, onCloseMobile }: SidebarProps) {
                   </span>
                   <ChevronDown
                     className={cn(
-                      'h-4 w-4 shrink-0 text-slate-400 transition-transform duration-200',
+                      'h-4 w-4 shrink-0 text-slate-400 transition-transform duration-300 ease-in-out',
                       isOpen ? 'rotate-180 text-slate-600' : ''
                     )}
                   />
                 </button>
-                {isOpen ? (
-                  <div className="ml-4 space-y-0.5 border-l border-slate-200/80 pl-2.5 pt-0.5">
-                    {item.children.map((child) =>
-                      child.to ? renderLeafLink(child.to, child.label, child.icon, true) : null
-                    )}
+                <div
+                  aria-hidden={!isOpen}
+                  className={cn(
+                    'grid transition-[grid-template-rows,opacity] duration-300 ease-in-out',
+                    isOpen ? 'grid-rows-[1fr] opacity-100' : 'pointer-events-none grid-rows-[0fr] opacity-0'
+                  )}
+                >
+                  <div className="overflow-hidden">
+                    <div className="ml-4 space-y-0.5 border-l border-slate-200/80 pl-2.5 pt-0.5">
+                      {item.children.map((child) =>
+                        child.to ? renderLeafLink(child.to, child.label, child.icon, true) : null
+                      )}
+                    </div>
                   </div>
-                ) : null}
+                </div>
               </div>
             );
           }
@@ -232,18 +233,26 @@ export function Sidebar({ openMobile, onCloseMobile }: SidebarProps) {
                             </span>
                             <ChevronDown
                               className={cn(
-                                'h-4 w-4 shrink-0 text-slate-400 transition-transform duration-200',
+                                'h-4 w-4 shrink-0 text-slate-400 transition-transform duration-300 ease-in-out',
                                 isOpen ? 'rotate-180 text-slate-600' : ''
                               )}
                             />
                           </button>
-                          {isOpen ? (
-                            <div className="ml-4 space-y-0.5 border-l border-slate-200/80 pl-2.5 pt-0.5">
-                              {child.children.map((sub) =>
-                                renderLeafLink(sub.to, sub.label, sub.icon, true)
-                              )}
+                          <div
+                            aria-hidden={!isOpen}
+                            className={cn(
+                              'grid transition-[grid-template-rows,opacity] duration-300 ease-in-out',
+                              isOpen ? 'grid-rows-[1fr] opacity-100' : 'pointer-events-none grid-rows-[0fr] opacity-0'
+                            )}
+                          >
+                            <div className="overflow-hidden">
+                              <div className="ml-4 space-y-0.5 border-l border-slate-200/80 pl-2.5 pt-0.5">
+                                {child.children.map((sub) =>
+                                  renderLeafLink(sub.to, sub.label, sub.icon, true)
+                                )}
+                              </div>
                             </div>
-                          ) : null}
+                          </div>
                         </div>
                       );
                     }

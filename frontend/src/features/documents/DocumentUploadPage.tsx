@@ -174,7 +174,7 @@ export default function DocumentUploadPage() {
     <div className="space-y-6">
       <PageHeader
         title="Unggah Dokumen Karyawan"
-        description="Setiap berkas dipindai dan diverifikasi isi kontennya (magic bytes / MIME) sebelum disimpan ke repositori (BL-04-01)."
+ description="Setiap berkas dipindai dan diverifikasi isi kontennya (magic bytes / MIME) sebelum disimpan ke repositori."
         actions={
           <Button variant="outline" asChild>
             <Link to="/documents">
@@ -202,7 +202,7 @@ export default function DocumentUploadPage() {
         <CardHeader>
           <CardTitle>Metadata & Berkas Dokumen</CardTitle>
           <CardDescription>
-            Pilih karyawan, kategori, klasifikasi akses (BL-04-02), dan berkas PDF/JPG/PNG/DOCX yang valid.
+ Pilih karyawan, kategori, klasifikasi akses, dan berkas PDF/JPG/PNG/DOCX yang valid.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -252,10 +252,10 @@ export default function DocumentUploadPage() {
                 />
               </FormField>
 
-              <FormField label="Klasifikasi Akses (BL-04-02)" required htmlFor="doc-classification">
+ <FormField label="Klasifikasi Akses" required htmlFor="doc-classification">
                 <SearchableSelect
                   id="doc-classification"
-                  ariaLabel="Klasifikasi Akses (BL-04-02)"
+ ariaLabel="Klasifikasi Akses"
                   value={classification}
                   onChange={(val) => setClassification(val as DocumentClassification)}
                   placeholder="Pilih klasifikasi..."
@@ -272,7 +272,7 @@ export default function DocumentUploadPage() {
             {classification === 'RAHASIA' ? (
               <div className="rounded-md border border-destructive/30 bg-destructive/5 p-4">
                 <p className="text-sm font-medium text-foreground">
-                  Peran yang Diizinkan Membaca Dokumen Rahasia (BL-04-02)
+ Peran yang Diizinkan Membaca Dokumen Rahasia
                 </p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   Selain HRD/Super Admin, hanya peran yang dicentang berikut yang dapat membuka atau mengunduh dokumen.

@@ -515,6 +515,7 @@ export interface DashboardOverview {
     overtime: number;
     reimbursement: number;
     payroll_draft: number;
+    shift_swap?: number;
   };
   attendance_today_by_department: Array<{
     department_name: string;

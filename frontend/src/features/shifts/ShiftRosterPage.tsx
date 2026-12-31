@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/app/auth-context';
 import { apiRequest, ApiError, buildQueryString } from '@/lib/api-client';
+import { formatDateDMY } from '@/lib/utils';
 import type {
   DepartmentItem,
   EmployeeListItem,
@@ -15,14 +16,19 @@ import type {
   ShiftDefinitionItem,
 } from '@/types/api';
 import {
+  ActionMenu,
   ConfirmationDialog,
   DataTable,
+  DatePicker,
   EmptyState,
   ErrorState,
   FilterPanel,
   FormField,
   LoadingState,
+  MonthYearPicker,
   PageHeader,
+  Pagination,
+  SearchableSelect,
   SearchInput,
   type ColumnDef,
 } from '@/components/shared';
@@ -50,6 +56,8 @@ export default function ShiftRosterPage() {
   const [month, setMonth] = useState('2026-12');
   const [search, setSearch] = useState('');
   const [departmentId, setDepartmentId] = useState('');
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(10);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<RosterAssignmentItem | null>(null);
 
@@ -141,6 +149,9 @@ export default function ShiftRosterPage() {
   });
 
   const items = rosterQuery.data ?? [];
+  const totalPages = Math.max(1, Math.ceil(items.length / perPage));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedItems = items.slice((currentPage - 1) * perPage, currentPage * perPage);
 
   const columns = useMemo<ColumnDef<RosterAssignmentItem>[]>(
     () => [
@@ -149,7 +160,9 @@ export default function ShiftRosterPage() {
         header: 'Tanggal',
         render: (row) => (
           <div>
-            <div className="font-mono text-sm font-medium text-slate-900">{row.work_date}</div>
+            <div className="font-mono text-sm font-medium text-slate-900">
+              {formatDateDMY(row.work_date)}
+            </div>
             {row.is_holiday && (
               <Badge variant="secondary" className="mt-1 text-xs text-rose-700">
                 Libur: {row.holiday_name}
@@ -216,14 +229,17 @@ export default function ShiftRosterPage() {
         header: 'Aksi',
         render: (row) =>
           canAssign && !row.period_locked ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setDeleteTarget(row)}
-              aria-label={`Hapus roster ${row.employee_name} ${row.work_date}`}
-            >
-              <Trash2 className="h-4 w-4 text-rose-600" />
-            </Button>
+            <ActionMenu
+              ariaLabel={`Aksi roster ${row.employee_name} ${row.work_date}`}
+              items={[
+                {
+                  label: 'Hapus Roster',
+                  icon: <Trash2 className="h-4 w-4" />,
+                  tone: 'danger',
+                  onClick: () => setDeleteTarget(row),
+                },
+              ]}
+            />
           ) : (
             <span className="text-xs text-slate-400">
               {row.period_locked ? 'Terkunci' : 'Hanya baca'}
@@ -238,7 +254,7 @@ export default function ShiftRosterPage() {
     <div className="space-y-6">
       <PageHeader
         title="Roster Shift"
-        description="Kelola jadwal penugasan shift karyawan per tanggal dengan peringatan otomatis batas jam kerja berturut-turut (SCR-HR10-02 · BL-10-01)."
+ description="Kelola jadwal penugasan shift karyawan per tanggal dengan peringatan otomatis batas jam kerja berturut-turut (SCR-HR10-02)."
         actions={
           canAssign ? (
             <Button
@@ -263,26 +279,26 @@ export default function ShiftRosterPage() {
             placeholder="Cari karyawan atau kode shift..."
             className="w-full sm:w-64"
           />
-          <Input
-            type="month"
-            aria-label="Filter Bulan"
+          <MonthYearPicker
+            ariaLabel="Filter Bulan"
             value={month}
-            onChange={(e) => setMonth(e.target.value)}
-            className="w-44"
+            onChange={setMonth}
+            allowClear={false}
+            className="w-48"
           />
-          <select
-            aria-label="Filter Departemen"
+          <SearchableSelect
+            ariaLabel="Filter Departemen"
             value={departmentId}
-            onChange={(e) => setDepartmentId(e.target.value)}
-            className="h-9 rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-700"
-          >
-            <option value="">Semua Departemen</option>
-            {(departmentsQuery.data ?? []).map((dept) => (
-              <option key={dept.id} value={dept.id}>
-                {dept.department_name}
-              </option>
-            ))}
-          </select>
+            onChange={setDepartmentId}
+            placeholder="Semua Departemen"
+            searchPlaceholder="Cari departemen..."
+            allowClear
+            className="w-56"
+            options={(departmentsQuery.data ?? []).map((dept) => ({
+              value: dept.id,
+              label: dept.department_name,
+            }))}
+          />
         </div>
       </FilterPanel>
 
@@ -312,7 +328,23 @@ export default function ShiftRosterPage() {
           }
         />
       ) : (
-        <DataTable columns={columns} data={items} rowKey={(row) => row.id} />
+        <div className="space-y-4">
+          <DataTable columns={columns} data={paginatedItems} rowKey={(row) => row.id} />
+          <Pagination
+            meta={{
+              page: currentPage,
+              per_page: perPage,
+              total: items.length,
+              total_pages: totalPages,
+            }}
+            onPageChange={setPage}
+            perPage={perPage}
+            onPerPageChange={(next) => {
+              setPerPage(next);
+              setPage(1);
+            }}
+          />
+        </div>
       )}
 
       {/* Assign Roster Dialog */}
@@ -321,7 +353,7 @@ export default function ShiftRosterPage() {
           <DialogHeader>
             <DialogTitle>Tugaskan Shift Karyawan</DialogTitle>
             <DialogDescription>
-              Sistem akan memeriksa batas jam kerja berturut-turut (BL-10-01) sebelum menyimpan
+ Sistem akan memeriksa batas jam kerja berturut-turut sebelum menyimpan
               penugasan.
             </DialogDescription>
           </DialogHeader>
@@ -333,59 +365,51 @@ export default function ShiftRosterPage() {
             }}
           >
             <FormField label="Karyawan" htmlFor="roster-employee" required>
-              <select
+              <SearchableSelect
                 id="roster-employee"
                 value={employeeId}
-                onChange={(e) => {
-                  setEmployeeId(e.target.value);
+                onChange={(val) => {
+                  setEmployeeId(val);
                   setWarningMessage(null);
                   setAcknowledgeWarning(false);
                 }}
-                required
-                className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm"
-              >
-                <option value="">Pilih karyawan...</option>
-                {(employeesQuery.data ?? []).map((emp) => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.full_name} ({emp.employee_number})
-                  </option>
-                ))}
-              </select>
+                placeholder="Pilih karyawan..."
+                searchPlaceholder="Cari nama atau NIK..."
+                options={(employeesQuery.data ?? []).map((emp) => ({
+                  value: emp.id,
+                  label: `${emp.full_name} (${emp.employee_number})`,
+                }))}
+              />
             </FormField>
 
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField label="Tanggal Kerja" htmlFor="roster-date" required>
-                <Input
+                <DatePicker
                   id="roster-date"
-                  type="date"
                   value={workDate}
-                  onChange={(e) => {
-                    setWorkDate(e.target.value);
+                  onChange={(val) => {
+                    setWorkDate(val);
                     setWarningMessage(null);
                     setAcknowledgeWarning(false);
                   }}
-                  required
                 />
               </FormField>
               <FormField label="Shift" htmlFor="roster-shift" required>
-                <select
+                <SearchableSelect
                   id="roster-shift"
                   value={shiftId}
-                  onChange={(e) => {
-                    setShiftId(e.target.value);
+                  onChange={(val) => {
+                    setShiftId(val);
                     setWarningMessage(null);
                     setAcknowledgeWarning(false);
                   }}
-                  required
-                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm"
-                >
-                  <option value="">Pilih shift...</option>
-                  {(shiftsQuery.data ?? []).map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.code} — {s.name} ({s.start_time}-{s.end_time}, {s.work_hours}j)
-                    </option>
-                  ))}
-                </select>
+                  placeholder="Pilih shift..."
+                  searchPlaceholder="Cari kode atau nama shift..."
+                  options={(shiftsQuery.data ?? []).map((s) => ({
+                    value: s.id,
+                    label: `${s.code} — ${s.name} (${s.start_time}-${s.end_time}, ${s.work_hours}j)`,
+                  }))}
+                />
               </FormField>
             </div>
 
@@ -405,7 +429,7 @@ export default function ShiftRosterPage() {
               >
                 <div className="flex items-start gap-2 font-medium">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-                  <span>Peringatan Batas Jam Kerja (BL-10-01)</span>
+ <span>Peringatan Batas Jam Kerja</span>
                 </div>
                 <p className="text-xs leading-relaxed">{warningMessage}</p>
                 <label className="flex items-center gap-2 pt-1 text-xs font-medium">
@@ -442,7 +466,7 @@ export default function ShiftRosterPage() {
         open={Boolean(deleteTarget)}
         onOpenChange={(open) => !open && setDeleteTarget(null)}
         title="Hapus Penugasan Roster"
-        description={`Hapus jadwal ${deleteTarget?.shift_name} untuk ${deleteTarget?.employee_name} pada ${deleteTarget?.work_date}?`}
+        description={`Hapus jadwal ${deleteTarget?.shift_name} untuk ${deleteTarget?.employee_name} pada ${formatDateDMY(deleteTarget?.work_date)}?`}
         confirmLabel="Hapus"
         variant="destructive"
         isPending={deleteMutation.isPending}

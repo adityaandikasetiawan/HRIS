@@ -8756,7 +8756,7 @@ export async function handleMockRequest<T>(
     const authed = requireAuth();
     const scope = requirePermission(authed, 'attendance.update');
     if (scope !== 'ALL') {
-      throw new ApiError(403, 'FORBIDDEN', 'Hanya HR/Admin yang dapat menambah definisi shift.');
+      throw new ApiError(403, 'FORBIDDEN', 'Hanya HR/Admin yang dapat menambah data shift.');
     }
     const p = (body ?? {}) as Partial<ShiftDefinitionItem>;
     const code = (p.code ?? '').trim().toUpperCase();
@@ -8801,10 +8801,10 @@ export async function handleMockRequest<T>(
     const authed = requireAuth();
     const scope = requirePermission(authed, 'attendance.update');
     if (scope !== 'ALL') {
-      throw new ApiError(403, 'FORBIDDEN', 'Hanya HR/Admin yang dapat mengubah definisi shift.');
+      throw new ApiError(403, 'FORBIDDEN', 'Hanya HR/Admin yang dapat mengubah data shift.');
     }
     const target = shiftDefinitionsStore.find((s) => s.id === shiftDefMatch[1]);
-    if (!target) throw new ApiError(404, 'NOT_FOUND', 'Definisi shift tidak ditemukan.');
+    if (!target) throw new ApiError(404, 'NOT_FOUND', 'Data shift tidak ditemukan.');
     const p = (body ?? {}) as Partial<ShiftDefinitionItem>;
     const nextCode = p.code ? p.code.trim().toUpperCase() : target.code;
     if (
@@ -8841,10 +8841,10 @@ export async function handleMockRequest<T>(
     const authed = requireAuth();
     const scope = requirePermission(authed, 'attendance.update');
     if (scope !== 'ALL') {
-      throw new ApiError(403, 'FORBIDDEN', 'Hanya HR/Admin yang dapat menonaktifkan definisi shift.');
+      throw new ApiError(403, 'FORBIDDEN', 'Hanya HR/Admin yang dapat menonaktifkan data shift.');
     }
     const target = shiftDefinitionsStore.find((s) => s.id === shiftDefMatch[1]);
-    if (!target) throw new ApiError(404, 'NOT_FOUND', 'Definisi shift tidak ditemukan.');
+    if (!target) throw new ApiError(404, 'NOT_FOUND', 'Data shift tidak ditemukan.');
     target.is_active = false;
     target.updated_at = nowIso();
     pushAudit(authed, 'DEACTIVATE_SHIFT_DEFINITION', 'shifts', 'shift_definition', target.id, null, {
@@ -8938,7 +8938,7 @@ export async function handleMockRequest<T>(
       throw new ApiError(403, 'FORBIDDEN', 'Karyawan berada di luar cakupan departemen Anda.');
     }
     const shift = shiftDefinitionsStore.find((s) => s.id === p.shift_id && s.is_active);
-    if (!shift) throw new ApiError(404, 'NOT_FOUND', 'Definisi shift aktif tidak ditemukan.');
+    if (!shift) throw new ApiError(404, 'NOT_FOUND', 'Data shift aktif tidak ditemukan.');
     const workDate = (p.work_date ?? '').trim();
     if (!workDate) throw new ApiError(400, 'VALIDATION_ERROR', 'Tanggal penugasan wajib diisi.');
 

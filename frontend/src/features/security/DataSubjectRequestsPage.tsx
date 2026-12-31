@@ -374,7 +374,7 @@ export function DataSubjectRequestsPage() {
           >
             {processTarget?.legal_hold_blocked ? (
               <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800">
-                <p className="font-semibold">Legal Hold Active (BL-39-08)</p>
+ <p className="font-semibold">Legal Hold Active</p>
                 <p className="mt-0.5">
                   Completion of an Erasure request is blocked until the active Legal Hold is lifted
                   on the corresponding retention policy.

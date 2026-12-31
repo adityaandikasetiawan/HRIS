@@ -12,6 +12,8 @@ import { useAuth } from '@/app/auth-context';
 import { apiRequest, ApiError, buildQueryString } from '@/lib/api-client';
 import type { ShiftDefinitionItem, ShiftPolicyConfig } from '@/types/api';
 import {
+  ActionMenu,
+  ColorPicker,
   ConfirmationDialog,
   DataTable,
   EmptyState,
@@ -20,9 +22,11 @@ import {
   FormField,
   LoadingState,
   PageHeader,
+  Pagination,
+  SearchableSelect,
   SearchInput,
-  SegmentedFilter,
   StatusBadge,
+  TimePicker,
   type ColumnDef,
 } from '@/components/shared';
 import { Badge } from '@/components/ui/badge';
@@ -75,6 +79,8 @@ export default function ShiftDefinitionsPage() {
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(10);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<ShiftDefinitionItem | null>(null);
   const [form, setForm] = useState<ShiftFormState>(DEFAULT_FORM);
@@ -122,14 +128,14 @@ export default function ShiftDefinitionsPage() {
       });
     },
     onSuccess: () => {
-      notifySuccess(editing ? 'Definisi shift diperbarui.' : 'Definisi shift berhasil dibuat.');
+      notifySuccess(editing ? 'Data shift diperbarui.' : 'Data shift berhasil dibuat.');
       setDialogOpen(false);
       setEditing(null);
       setForm(DEFAULT_FORM);
       void queryClient.invalidateQueries({ queryKey: ['shifts', 'definitions'] });
     },
     onError: (err) => {
-      notifyError(err instanceof ApiError ? err.message : 'Gagal menyimpan definisi shift.');
+      notifyError(err instanceof ApiError ? err.message : 'Gagal menyimpan data shift.');
     },
   });
 
@@ -137,12 +143,12 @@ export default function ShiftDefinitionsPage() {
     mutationFn: async (id: string) =>
       apiRequest<ShiftDefinitionItem>(`/shifts/definitions/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
-      notifySuccess('Definisi shift dinonaktifkan.');
+      notifySuccess('Data shift dinonaktifkan.');
       setDeactivateTarget(null);
       void queryClient.invalidateQueries({ queryKey: ['shifts', 'definitions'] });
     },
     onError: (err) => {
-      notifyError(err instanceof ApiError ? err.message : 'Gagal menonaktifkan definisi shift.');
+      notifyError(err instanceof ApiError ? err.message : 'Gagal menonaktifkan data shift.');
     },
   });
 
@@ -158,6 +164,7 @@ export default function ShiftDefinitionsPage() {
       void queryClient.invalidateQueries({ queryKey: ['shifts', 'policy'] });
     },
     onError: (err) => {
+      setPolicyDialogOpen(false);
       notifyError(err instanceof ApiError ? err.message : 'Gagal menyimpan kebijakan shift.');
     },
   });
@@ -197,6 +204,9 @@ export default function ShiftDefinitionsPage() {
   };
 
   const items = definitionsQuery.data ?? [];
+  const totalPages = Math.max(1, Math.ceil(items.length / perPage));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedItems = items.slice((currentPage - 1) * perPage, currentPage * perPage);
   const policy = policyQuery.data;
 
   const columns = useMemo<ColumnDef<ShiftDefinitionItem>[]>(
@@ -254,7 +264,7 @@ export default function ShiftDefinitionsPage() {
               <span className="font-medium text-slate-900">{row.work_hours} jam</span>
               {exceeds && (
                 <Badge variant="danger" className="text-xs">
-                  &gt; Batas {policy?.max_consecutive_hours}j (BL-10-01)
+ &gt; Batas {policy?.max_consecutive_hours}j
                 </Badge>
               )}
             </div>
@@ -271,26 +281,23 @@ export default function ShiftDefinitionsPage() {
         header: 'Aksi',
         render: (row) =>
           canManage ? (
-            <div className="flex items-center gap-1">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => openEdit(row)}
-                aria-label={`Ubah ${row.code}`}
-              >
-                <Edit2 className="h-4 w-4" />
-              </Button>
-              {row.is_active && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setDeactivateTarget(row)}
-                  aria-label={`Nonaktifkan ${row.code}`}
-                >
-                  <Trash2 className="h-4 w-4 text-rose-600" />
-                </Button>
-              )}
-            </div>
+            <ActionMenu
+              ariaLabel={`Aksi ${row.code}`}
+              items={[
+                {
+                  label: 'Ubah',
+                  icon: <Edit2 className="h-4 w-4" />,
+                  onClick: () => openEdit(row),
+                },
+                {
+                  label: 'Nonaktifkan',
+                  icon: <Trash2 className="h-4 w-4" />,
+                  tone: 'danger',
+                  hidden: !row.is_active,
+                  onClick: () => setDeactivateTarget(row),
+                },
+              ]}
+            />
           ) : (
             <span className="text-xs text-slate-400">Hanya baca</span>
           ),
@@ -302,7 +309,7 @@ export default function ShiftDefinitionsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Definisi Shift"
+        title="Master Shift"
         description="Kelola master jadwal shift kerja dan batas jam kerja berturut-turut untuk penugasan roster (SCR-HR10-01)."
         actions={
           canManage ? (
@@ -325,7 +332,7 @@ export default function ShiftDefinitionsPage() {
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-sm font-semibold text-amber-900">
               <ShieldAlert className="h-4 w-4 text-amber-600" />
-              Kebijakan Batas Jam Kerja Berturut-turut (BL-10-01)
+ Kebijakan Batas Jam Kerja Berturut-turut
             </CardTitle>
             <CardDescription className="text-xs text-amber-800">
               Penugasan roster yang melewati batas berikut akan memunculkan peringatan eksplisit
@@ -363,9 +370,12 @@ export default function ShiftDefinitionsPage() {
             placeholder="Cari kode atau nama shift..."
             className="w-full sm:w-72"
           />
-          <SegmentedFilter
+          <SearchableSelect
+            ariaLabel="Filter Status Shift"
             value={statusFilter}
             onChange={(val) => setStatusFilter(val as 'ALL' | 'ACTIVE' | 'INACTIVE')}
+            placeholder="Semua"
+            className="w-40"
             options={[
               { value: 'ALL', label: 'Semua' },
               { value: 'ACTIVE', label: 'Aktif' },
@@ -379,7 +389,7 @@ export default function ShiftDefinitionsPage() {
         <LoadingState variant="table" />
       ) : definitionsQuery.isError ? (
         <ErrorState
-          title="Gagal memuat definisi shift"
+          title="Gagal memuat data shift"
           message={
             definitionsQuery.error instanceof Error
               ? definitionsQuery.error.message
@@ -389,8 +399,8 @@ export default function ShiftDefinitionsPage() {
         />
       ) : items.length === 0 ? (
         <EmptyState
-          title="Belum ada definisi shift"
-          description="Tambahkan master definisi shift untuk mulai menyusun roster karyawan."
+          title="Belum ada data shift"
+          description="Tambahkan data shift untuk mulai menyusun roster karyawan."
           action={
             canManage ? (
               <Button onClick={openCreate}>
@@ -401,14 +411,30 @@ export default function ShiftDefinitionsPage() {
           }
         />
       ) : (
-        <DataTable columns={columns} data={items} rowKey={(row) => row.id} />
+        <div className="space-y-4">
+          <DataTable columns={columns} data={paginatedItems} rowKey={(row) => row.id} />
+          <Pagination
+            meta={{
+              page: currentPage,
+              per_page: perPage,
+              total: items.length,
+              total_pages: totalPages,
+            }}
+            onPageChange={setPage}
+            perPage={perPage}
+            onPerPageChange={(next) => {
+              setPerPage(next);
+              setPage(1);
+            }}
+          />
+        </div>
       )}
 
       {/* Create / Edit Shift Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>{editing ? 'Ubah Definisi Shift' : 'Tambah Definisi Shift'}</DialogTitle>
+            <DialogTitle>{editing ? 'Ubah Data Shift' : 'Tambah Data Shift'}</DialogTitle>
             <DialogDescription>
               Atur jam kerja, durasi istirahat, toleransi keterlambatan, dan penanda lintas hari.
             </DialogDescription>
@@ -440,21 +466,17 @@ export default function ShiftDefinitionsPage() {
                 />
               </FormField>
               <FormField label="Jam Mulai" htmlFor="shift-start" required>
-                <Input
+                <TimePicker
                   id="shift-start"
-                  type="time"
                   value={form.start_time}
-                  onChange={(e) => setForm((f) => ({ ...f, start_time: e.target.value }))}
-                  required
+                  onChange={(value) => setForm((f) => ({ ...f, start_time: value }))}
                 />
               </FormField>
               <FormField label="Jam Selesai" htmlFor="shift-end" required>
-                <Input
+                <TimePicker
                   id="shift-end"
-                  type="time"
                   value={form.end_time}
-                  onChange={(e) => setForm((f) => ({ ...f, end_time: e.target.value }))}
-                  required
+                  onChange={(value) => setForm((f) => ({ ...f, end_time: value }))}
                 />
               </FormField>
               <FormField label="Istirahat (menit)" htmlFor="shift-break">
@@ -490,15 +512,17 @@ export default function ShiftDefinitionsPage() {
                 />
                 Shift Lintas Hari (Overnight)
               </label>
-              <label className="flex items-center gap-2 text-sm text-slate-700">
-                <span>Warna:</span>
-                <input
-                  type="color"
+              <div className="flex items-center gap-2 text-sm text-slate-700">
+                <label htmlFor="shift-color" className="shrink-0">
+                  Warna:
+                </label>
+                <ColorPicker
+                  id="shift-color"
                   value={form.color}
-                  onChange={(e) => setForm((f) => ({ ...f, color: e.target.value }))}
-                  className="h-7 w-10 cursor-pointer rounded border border-slate-300"
+                  onChange={(value) => setForm((f) => ({ ...f, color: value }))}
+                  className="w-40"
                 />
-              </label>
+              </div>
             </div>
 
             <FormField label="Keterangan" htmlFor="shift-desc">
@@ -526,7 +550,7 @@ export default function ShiftDefinitionsPage() {
       <Dialog open={policyDialogOpen} onOpenChange={setPolicyDialogOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Konfigurasi Batas Jam Kerja (BL-10-01)</DialogTitle>
+ <DialogTitle>Konfigurasi Batas Jam Kerja</DialogTitle>
             <DialogDescription>
               Tentukan ambang peringatan saat menugaskan roster yang melebihi batas jam kerja
               berturut-turut.
@@ -596,7 +620,7 @@ export default function ShiftDefinitionsPage() {
       <ConfirmationDialog
         open={Boolean(deactivateTarget)}
         onOpenChange={(open) => !open && setDeactivateTarget(null)}
-        title="Nonaktifkan Definisi Shift"
+        title="Nonaktifkan Data Shift"
         description={`Shift "${deactivateTarget?.name} (${deactivateTarget?.code})" akan dinonaktifkan dan tidak dapat dipilih untuk penugasan roster baru.`}
         confirmLabel="Nonaktifkan"
         variant="destructive"

@@ -101,7 +101,7 @@ export default function DocumentRepositoryPage() {
       if (res.audit_logged) {
         notifySuccess(
           'Dokumen sensitif dibuka',
-          'Akses dokumen Terbatas/Rahasia telah dicatat pada Audit Log (BL-04-03).'
+ 'Akses dokumen Terbatas/Rahasia telah dicatat pada Audit Log.'
         );
       }
     },
@@ -120,7 +120,7 @@ export default function DocumentRepositoryPage() {
       notifySuccess(
         'Dokumen dihapus lunak (Soft Delete)',
         res.retention_until
-          ? `Disimpan sesuai kebijakan retensi hingga ${formatDateDMY(res.retention_until)} (BL-04-05).`
+ ? `Disimpan sesuai kebijakan retensi hingga ${formatDateDMY(res.retention_until)}.`
           : 'Dokumen dipindahkan ke arsip terhapus lunak.'
       );
       setDeleteTarget(null);
@@ -155,7 +155,7 @@ export default function DocumentRepositoryPage() {
       if (doc.classification === 'TERBATAS' || doc.classification === 'RAHASIA') {
         notifySuccess(
           'Unduhan tercatat di Audit Log',
-          `Unduhan dokumen ${CLASSIFICATION_LABELS[doc.classification]} (${doc.title}) telah direkam (BL-04-03).`
+ `Unduhan dokumen ${CLASSIFICATION_LABELS[doc.classification]} (${doc.title}) telah direkam.`
         );
       } else {
         notifySuccess('Dokumen diunduh', doc.file_name);
@@ -445,7 +445,7 @@ export default function DocumentRepositoryPage() {
                 <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
                   <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
                   <div>
-                    <p className="font-medium">Jejak Akses Tercatat (BL-04-03)</p>
+ <p className="font-medium">Jejak Akses Tercatat</p>
                     <p>
                       Pembukaan dokumen klasifikasi{' '}
                       <strong>{CLASSIFICATION_LABELS[previewData.document.classification]}</strong>{' '}
@@ -474,7 +474,7 @@ export default function DocumentRepositoryPage() {
         title="Hapus Lunak Dokumen?"
         description={
           deleteTarget
-            ? `Dokumen "${deleteTarget.title}" akan dihapus secara lunak (soft delete) dan tetap disimpan hingga masa kebijakan retensi berakhir (BL-04-05).`
+ ? `Dokumen "${deleteTarget.title}" akan dihapus secara lunak (soft delete) dan tetap disimpan hingga masa kebijakan retensi berakhir.`
             : ''
         }
         confirmLabel="Hapus Lunak"

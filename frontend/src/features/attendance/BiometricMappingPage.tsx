@@ -122,7 +122,7 @@ export function BiometricMappingPage() {
     onSuccess: (res) => {
       notifySuccess(
         'Sinkronisasi biometrik selesai',
-        `${res.data.imported_count} log masuk, ${res.data.duplicate_rejected_count} duplikat ditolak (BL-09-01).`
+ `${res.data.imported_count} log masuk, ${res.data.duplicate_rejected_count} duplikat ditolak.`
       );
       void queryClient.invalidateQueries({ queryKey: ['attendance', 'biometric'] });
     },
@@ -246,7 +246,7 @@ export function BiometricMappingPage() {
     <div className="space-y-6">
       <PageHeader
         title="Pemetaan Perangkat Biometrik"
-        description="Registrasi mesin biometrik (ZKTeco/Fingerspot/Webhook), pemetaan PIN karyawan, dan log sinkronisasi anti-duplikasi (BL-09-01)."
+ description="Registrasi mesin biometrik (ZKTeco/Fingerspot/Webhook), pemetaan PIN karyawan, dan log sinkronisasi anti-duplikasi."
         actions={
           canEdit ? (
             <>
@@ -332,7 +332,7 @@ export function BiometricMappingPage() {
 
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-base">Log Sinkronisasi Terbaru (Anti-Duplikasi BL-09-01)</CardTitle>
+ <CardTitle className="text-base">Log Sinkronisasi Terbaru (Anti-Duplikasi)</CardTitle>
           <CardDescription>
             Catatan ganda dalam jendela konfigurasi otomatis ditolak oleh adapter.
           </CardDescription>

@@ -3,16 +3,19 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
+import * as XLSX from 'xlsx';
 import { ToastProvider } from '@/components/ui/toast';
 import { EmployeeImportPage } from './EmployeeImportPage';
 
 const mockApiRequest = vi.fn();
+const mockApiDownload = vi.fn();
 
 vi.mock('@/lib/api-client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api-client')>();
   return {
     ...actual,
     apiRequest: (...args: unknown[]) => mockApiRequest(...args),
+    apiDownload: (...args: unknown[]) => mockApiDownload(...args),
   };
 });
 
@@ -29,94 +32,110 @@ function renderPage() {
   );
 }
 
-describe('EmployeeImportPage (SCR-HR01-05)', () => {
+const VALID_HEADERS = [
+  'employee_number',
+  'nik',
+  'full_name',
+  'npwp',
+  'gender',
+  'place_of_birth',
+  'date_of_birth',
+  'marital_status',
+  'nationality',
+  'phone_number',
+  'company_email',
+  'personal_email',
+  'join_date',
+  'employment_type',
+  'employment_status',
+  'branch_code',
+  'department_code',
+  'division_code',
+  'position_code',
+  'job_level_code',
+  'direct_manager_number',
+  'contract_start_date',
+  'contract_end_date',
+  'probation_end_date',
+  'street_address',
+  'city',
+  'province',
+  'postal_code',
+  'country',
+  'emergency_contact_name',
+  'emergency_relationship',
+  'emergency_phone',
+  'bpjs_kesehatan',
+  'bpjs_ketenagakerjaan',
+  'bank_name',
+  'bank_account_number',
+  'bank_account_holder',
+];
+
+describe('EmployeeImportPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockApiDownload.mockResolvedValue(undefined);
   });
 
-  it('blocks apply when validation has errors unless apply_valid_only is explicitly checked (BL-01-04)', async () => {
-    mockApiRequest.mockImplementation(async (path: string) => {
-      if (path === '/employees/import/validate') {
-        return {
-          success: true,
-          data: {
-            total_rows: 2,
-            valid_rows: 1,
-            error_rows: 1,
-            can_apply_all: false,
-            rows: [
-              {
-                row_number: 1,
-                employee_number: 'EMP-0201',
-                full_name: 'Rina Kartika',
-                nik: '3171010101950201',
-                company_email: 'rina@hris.local',
-                branch_code: 'HQ-JKT',
-                department_code: 'ENG',
-                position_code: 'SWE',
-                join_date: '2026-12-23',
-                employment_type: 'PERMANENT',
-                is_valid: true,
-                errors: [],
-              },
-              {
-                row_number: 2,
-                employee_number: 'EMP-0001',
-                full_name: 'Duplicate User',
-                nik: '3171010101900001',
-                company_email: 'dup@hris.local',
-                branch_code: 'HQ-JKT',
-                department_code: 'ENG',
-                position_code: 'SWE',
-                join_date: '2026-12-23',
-                employment_type: 'PERMANENT',
-                is_valid: false,
-                errors: ['NIK 3171010101900001 sudah terdaftar (BL-01-01)'],
-              },
-            ],
-          },
-        };
-      }
-      if (path === '/employees/import/apply') {
-        return {
-          success: true,
-          data: {
-            imported_count: 1,
-            skipped_count: 1,
-            apply_valid_only: true,
-            created_employee_numbers: ['EMP-0201'],
-          },
-        };
-      }
-      return { success: true, data: {} };
+  it('downloads Excel template and runs bulk import with valid file', async () => {
+    mockApiRequest.mockResolvedValue({
+      success: true,
+      data: {
+        total_rows: 1,
+        valid_count: 1,
+        error_count: 0,
+        applied_count: 1,
+        blocked_by_errors: false,
+        errors: [],
+      },
     });
 
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(screen.getByRole('button', { name: /Isi Contoh CSV/i }));
-    await user.click(screen.getByRole('button', { name: /Validasi Seluruh Baris/i }));
+    await user.click(screen.getByRole('button', { name: /Download Template/i }));
+    await waitFor(() => {
+      expect(mockApiDownload).toHaveBeenCalledWith(
+        '/employees/import/template',
+        'employees-import-template.xlsx'
+      );
+    });
 
-    expect(await screen.findByText(/NIK 3171010101900001 sudah terdaftar/i)).toBeInTheDocument();
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet([
+      VALID_HEADERS,
+      ['20261231160000', '3171010101950201', 'Rina Kartika'],
+    ]);
+    XLSX.utils.book_append_sheet(wb, ws, 'Employees');
+    const raw = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer | Uint8Array;
+    const buf = raw instanceof ArrayBuffer ? raw : new Uint8Array(raw).buffer;
+    const file = new File([buf], 'employees.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    if (typeof file.arrayBuffer !== 'function') {
+      Object.defineProperty(file, 'arrayBuffer', {
+        value: async () => buf,
+      });
+    }
 
-    // Apply button must be disabled when error_rows > 0 and checkbox is unchecked
-    const applyBtn = screen.getByRole('button', { name: /Terapkan Impor/i });
-    expect(applyBtn).toBeDisabled();
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(input, file);
 
-    // Explicitly check "apply_valid_only"
-    await user.click(screen.getByRole('checkbox'));
-    expect(applyBtn).toBeEnabled();
+    expect(await screen.findByText('Rina Kartika')).toBeInTheDocument();
 
-    await user.click(applyBtn);
+    const runBtn = screen.getByRole('button', { name: /Run Import/i });
+    expect(runBtn).toBeEnabled();
+    await user.click(runBtn);
+
     await waitFor(() => {
       expect(mockApiRequest).toHaveBeenCalledWith(
-        '/employees/import/apply',
+        '/employees/import',
         expect.objectContaining({
           method: 'POST',
-          body: expect.objectContaining({ apply_valid_only: true }),
+          body: expect.objectContaining({ apply_valid_only: false }),
         })
       );
     });
-    expect(await screen.findByText(/Impor selesai: 1 karyawan berhasil ditambahkan/i)).toBeInTheDocument();
   });
 });

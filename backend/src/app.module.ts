@@ -8,6 +8,7 @@ import { EmployeesModule } from './employees/employees.module';
 import { EmploymentModule } from './employment/employment.module';
 import { HealthController } from './health/health.controller';
 import { OrganizationModule } from './organization/organization.module';
+import { ShiftsModule } from './shifts/shifts.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -21,6 +22,7 @@ import { UsersModule } from './users/users.module';
     AssetsModule,
     DocumentsModule,
     EmploymentModule,
+    ShiftsModule,
   ],
   controllers: [HealthController],
 })

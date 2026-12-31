@@ -18,7 +18,7 @@ import {
   ErrorState,
   LoadingState,
   PageHeader,
-  SegmentedFilter,
+  SearchableSelect,
   StatusBadge,
   type ColumnDef,
 } from '@/components/shared';
@@ -199,7 +199,7 @@ export default function ExpiringContractsDashboardPage() {
     <div className="space-y-6">
       <PageHeader
         title="Dasbor Kontrak Akan Berakhir"
-        description="Pantau kontrak mendekati tanggal akhir berdasarkan tingkat pengingat T-N hari (BL-03-04) dan lakukan perpanjangan tepat waktu."
+ description="Pantau kontrak mendekati tanggal akhir berdasarkan tingkat pengingat T-N hari dan lakukan perpanjangan tepat waktu."
         actions={
           <>
             {canConfigureReminders ? (
@@ -255,7 +255,7 @@ export default function ExpiringContractsDashboardPage() {
       {reminderConfigQuery.data ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold text-slate-700">Tingkat Pengingat Aktif (BL-03-04):</span>
+ <span className="font-semibold text-slate-700">Tingkat Pengingat Aktif:</span>
             {reminderConfigQuery.data.tiers
               .filter((t) => t.enabled)
               .map((tier) => (
@@ -264,9 +264,12 @@ export default function ExpiringContractsDashboardPage() {
                 </Badge>
               ))}
           </div>
-          <SegmentedFilter
+          <SearchableSelect
+            ariaLabel="Filter rentang hari"
             value={windowDays}
             onChange={(val) => setWindowDays(val as '30' | '60' | '90')}
+            placeholder="Pilih rentang"
+            className="w-40"
             options={[
               { label: '≤ 30 Hari', value: '30' },
               { label: '≤ 60 Hari', value: '60' },
@@ -298,7 +301,7 @@ export default function ExpiringContractsDashboardPage() {
           <DialogHeader>
             <DialogTitle>Konfigurasi Pengingat Kontrak (T-N Hari)</DialogTitle>
             <DialogDescription>
-              Atur beberapa tingkat jadwal pengingat sebelum tanggal berakhirnya kontrak (BL-03-04).
+ Atur beberapa tingkat jadwal pengingat sebelum tanggal berakhirnya kontrak.
             </DialogDescription>
           </DialogHeader>
 

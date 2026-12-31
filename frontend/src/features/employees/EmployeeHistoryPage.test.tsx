@@ -102,10 +102,11 @@ describe('EmployeeHistoryPage (SCR-HR01-06)', () => {
     const user = userEvent.setup();
     renderPage();
 
-    expect(await screen.findByText(/Scheduled \(BL-01-03\)/i)).toBeInTheDocument();
+    expect(await screen.findByText(/^Scheduled$/i)).toBeInTheDocument();
     expect(screen.getByText(/Initial onboarding/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Scheduled \(1\)/i }));
+    await user.click(screen.getByRole('button', { name: /Filter by apply status/i }));
+    await user.click(screen.getByText(/Scheduled \(1\)/i));
     expect(screen.queryByText(/Initial onboarding/i)).not.toBeInTheDocument();
     expect(screen.getByText(/Pembaruan PTKP/i)).toBeInTheDocument();
   });

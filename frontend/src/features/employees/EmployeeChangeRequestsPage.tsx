@@ -21,7 +21,6 @@ import {
   PageHeader,
   SearchableSelect,
   SearchInput,
-  SegmentedFilter,
   type ColumnDef,
 } from '@/components/shared';
 import { Badge } from '@/components/ui/badge';
@@ -42,7 +41,7 @@ function applyStatusBadge(status: EmployeeChangeRequestItem['apply_status']) {
     case 'APPLIED':
       return <Badge variant="success">Applied</Badge>;
     case 'SCHEDULED':
-      return <Badge variant="warning">Scheduled (BL-01-03)</Badge>;
+ return <Badge variant="warning">Scheduled</Badge>;
     case 'REJECTED':
       return <Badge variant="danger">Rejected</Badge>;
     default:
@@ -109,7 +108,7 @@ export function EmployeeChangeRequestsPage() {
     onSuccess: (res) => {
       const msg =
         res.data.apply_status === 'SCHEDULED'
-          ? `Disetujui dan dijadwalkan untuk tanggal efektif ${res.data.effective_date} (BL-01-03).`
+ ? `Disetujui dan dijadwalkan untuk tanggal efektif ${res.data.effective_date}.`
           : res.data.status === 'APPROVED'
             ? 'Perubahan data sensitif disetujui dan langsung diterapkan.'
             : 'Pengajuan perubahan data ditolak.';
@@ -139,7 +138,7 @@ export function EmployeeChangeRequestsPage() {
     onSuccess: () => {
       notifySuccess(
         'Pengajuan berhasil dibuat',
-        'Perubahan atribut sensitif menunggu persetujuan HRM (BL-01-02).'
+ 'Perubahan atribut sensitif menunggu persetujuan HRM.'
       );
       setCreateOpen(false);
       setSelectedEmployeeId('');
@@ -252,7 +251,7 @@ export function EmployeeChangeRequestsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Data Change Approval Queue"
-        description="Antrean persetujuan HRM untuk perubahan atribut sensitif karyawan (NIK, NPWP, rekening, status perkawinan, tanggungan, alamat — BL-01-02)."
+ description="Antrean persetujuan HRM untuk perubahan atribut sensitif karyawan (NIK, NPWP, rekening, status perkawinan, tanggungan, alamat —)."
         actions={
           <>
             <Button variant="outline" asChild>
@@ -276,9 +275,12 @@ export function EmployeeChangeRequestsPage() {
           setSearch('');
         }}
       >
-        <SegmentedFilter
+        <SearchableSelect
+          ariaLabel="Filter by approval status"
           value={statusFilter}
           onChange={(v) => setStatusFilter(v as 'ALL' | EmployeeChangeRequestStatus)}
+          placeholder="All Statuses"
+          className="w-44"
           options={[
             { value: 'ALL', label: 'All' },
             { value: 'PENDING', label: 'Pending' },
@@ -369,7 +371,7 @@ export function EmployeeChangeRequestsPage() {
           <DialogHeader>
             <DialogTitle>Ajukan Perubahan Data Sensitif</DialogTitle>
             <DialogDescription>
-              Perubahan akan masuk ke antrean persetujuan HRM sebelum diterapkan (BL-01-02).
+ Perubahan akan masuk ke antrean persetujuan HRM sebelum diterapkan.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">

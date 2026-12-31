@@ -45,7 +45,7 @@ function buildBreadcrumbs(pathname: string): Array<{ label: string; path: string
     biometric: 'Biometric Devices',
     'period-lock': 'Period Lock',
     shifts: 'Shift & Roster',
-    definitions: 'Shift Definitions',
+    definitions: 'Master Shift',
     roster: 'Shift Roster',
     swaps: 'Shift Swaps',
     holidays: 'Holiday Calendar',

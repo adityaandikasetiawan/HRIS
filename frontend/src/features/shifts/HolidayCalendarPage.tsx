@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Edit2,
   Lock,
   Plus,
   Settings2,
@@ -9,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/app/auth-context';
 import { apiRequest, ApiError, buildQueryString } from '@/lib/api-client';
+import { formatDateDMY } from '@/lib/utils';
 import type {
   HolidayItem,
   HolidayType,
@@ -17,15 +19,19 @@ import type {
   WorkdayRuleConfig,
 } from '@/types/api';
 import {
+  ActionMenu,
   ConfirmationDialog,
   DataTable,
+  DatePicker,
   EmptyState,
   ErrorState,
   FilterPanel,
   FormField,
   LoadingState,
   PageHeader,
-  SegmentedFilter,
+  Pagination,
+  SearchableSelect,
+  YearPicker,
   type ColumnDef,
 } from '@/components/shared';
 import { Badge } from '@/components/ui/badge';
@@ -50,6 +56,16 @@ const HOLIDAY_TYPE_LABELS: Record<HolidayType, string> = {
 
 const DAY_LABELS = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 
+const DEFAULT_HOLIDAY_FORM = {
+  date: '2026-12-31',
+  name: '',
+  type: 'COMPANY' as HolidayType,
+  applies_to_leave: true,
+  applies_to_overtime: true,
+  applies_to_workday: true,
+  description: '',
+};
+
 export default function HolidayCalendarPage() {
   const { hasPermission, permissionScope } = useAuth();
   const { notifySuccess, notifyError } = useToast();
@@ -60,18 +76,13 @@ export default function HolidayCalendarPage() {
 
   const [yearFilter, setYearFilter] = useState('2026');
   const [typeFilter, setTypeFilter] = useState<'ALL' | HolidayType>('ALL');
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(10);
   const [createOpen, setCreateOpen] = useState(false);
+  const [editingHoliday, setEditingHoliday] = useState<HolidayItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<HolidayItem | null>(null);
 
-  const [holidayForm, setHolidayForm] = useState({
-    date: '2026-12-31',
-    name: '',
-    type: 'COMPANY' as HolidayType,
-    applies_to_leave: true,
-    applies_to_overtime: true,
-    applies_to_workday: true,
-    description: '',
-  });
+  const [holidayForm, setHolidayForm] = useState(DEFAULT_HOLIDAY_FORM);
 
   const [ruleDialogOpen, setRuleDialogOpen] = useState(false);
   const [ruleForm, setRuleForm] = useState({
@@ -110,20 +121,56 @@ export default function HolidayCalendarPage() {
     },
   });
 
-  const createHolidayMutation = useMutation({
+  const openCreateHoliday = () => {
+    setEditingHoliday(null);
+    setHolidayForm(DEFAULT_HOLIDAY_FORM);
+    setCreateOpen(true);
+  };
+
+  const openEditHoliday = (item: HolidayItem) => {
+    setEditingHoliday(item);
+    setHolidayForm({
+      date: item.date,
+      name: item.name,
+      type: item.type,
+      applies_to_leave: item.applies_to_leave,
+      applies_to_overtime: item.applies_to_overtime,
+      applies_to_workday: item.applies_to_workday,
+      description: item.description ?? '',
+    });
+    setCreateOpen(true);
+  };
+
+  const saveHolidayMutation = useMutation({
     mutationFn: async () =>
-      apiRequest<HolidayItem>('/shifts/holidays', {
-        method: 'POST',
-        body: holidayForm,
-      }),
+      editingHoliday
+        ? apiRequest<HolidayItem>(`/shifts/holidays/${editingHoliday.id}`, {
+            method: 'PUT',
+            body: holidayForm,
+          })
+        : apiRequest<HolidayItem>('/shifts/holidays', {
+            method: 'POST',
+            body: holidayForm,
+          }),
     onSuccess: () => {
-      notifySuccess('Hari libur berhasil ditambahkan ke kalender.');
+      notifySuccess(
+        editingHoliday
+          ? 'Hari libur berhasil diperbarui.'
+          : 'Hari libur berhasil ditambahkan ke kalender.'
+      );
       setCreateOpen(false);
-      setHolidayForm((f) => ({ ...f, name: '', description: '' }));
+      setEditingHoliday(null);
+      setHolidayForm(DEFAULT_HOLIDAY_FORM);
       void queryClient.invalidateQueries({ queryKey: ['shifts', 'holidays'] });
     },
     onError: (err) => {
-      notifyError(err instanceof ApiError ? err.message : 'Gagal menambah hari libur.');
+      notifyError(
+        err instanceof ApiError
+          ? err.message
+          : editingHoliday
+            ? 'Gagal memperbarui hari libur.'
+            : 'Gagal menambah hari libur.'
+      );
     },
   });
 
@@ -147,7 +194,7 @@ export default function HolidayCalendarPage() {
         body: ruleForm,
       }),
     onSuccess: () => {
-      notifySuccess('Aturan hari kerja & dasar perhitungan libur berhasil disimpan (BL-10-03).');
+ notifySuccess('Aturan hari kerja & dasar perhitungan libur berhasil disimpan.');
       setRuleDialogOpen(false);
       void queryClient.invalidateQueries({ queryKey: ['shifts', 'workday-rules'] });
     },
@@ -170,6 +217,9 @@ export default function HolidayCalendarPage() {
   };
 
   const items = holidaysQuery.data ?? [];
+  const totalPages = Math.max(1, Math.ceil(items.length / perPage));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedItems = items.slice((currentPage - 1) * perPage, currentPage * perPage);
   const rules = rulesQuery.data;
   const lockedPeriods = lockedPeriodsQuery.data ?? [];
 
@@ -180,7 +230,9 @@ export default function HolidayCalendarPage() {
         header: 'Tanggal',
         render: (row) => (
           <div>
-            <div className="font-mono text-sm font-medium text-slate-900">{row.date}</div>
+            <div className="font-mono text-sm font-medium text-slate-900">
+              {formatDateDMY(row.date)}
+            </div>
             {row.is_in_locked_period && (
               <Badge variant="outline" className="mt-1 gap-1 border-slate-300 text-xs text-slate-600">
                 <Lock className="h-3 w-3" /> Periode {row.locked_period_code} Terkunci
@@ -206,7 +258,7 @@ export default function HolidayCalendarPage() {
       },
       {
         key: 'impact',
-        header: 'Dampak Perhitungan (BL-10-03)',
+ header: 'Dampak Perhitungan',
         render: (row) => (
           <div className="flex flex-wrap gap-1.5">
             {row.applies_to_leave && (
@@ -236,20 +288,28 @@ export default function HolidayCalendarPage() {
           }
           if (row.is_in_locked_period) {
             return (
-              <span className="text-xs text-slate-500" title="BL-10-04: Periode terkunci">
+ <span className="text-xs text-slate-500" title=" Periode terkunci">
                 Dilindungi (Terkunci)
               </span>
             );
           }
           return (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setDeleteTarget(row)}
-              aria-label={`Hapus libur ${row.name}`}
-            >
-              <Trash2 className="h-4 w-4 text-rose-600" />
-            </Button>
+            <ActionMenu
+              ariaLabel={`Aksi libur ${row.name}`}
+              items={[
+                {
+                  label: 'Ubah Libur',
+                  icon: <Edit2 className="h-4 w-4" />,
+                  onClick: () => openEditHoliday(row),
+                },
+                {
+                  label: 'Hapus Libur',
+                  icon: <Trash2 className="h-4 w-4" />,
+                  tone: 'danger',
+                  onClick: () => setDeleteTarget(row),
+                },
+              ]}
+            />
           );
         },
       },
@@ -269,7 +329,7 @@ export default function HolidayCalendarPage() {
                 <Settings2 className="mr-2 h-4 w-4" />
                 Aturan Hari Kerja
               </Button>
-              <Button onClick={() => setCreateOpen(true)}>
+              <Button onClick={openCreateHoliday}>
                 <Plus className="mr-2 h-4 w-4" />
                 Tambah Hari Libur
               </Button>
@@ -284,7 +344,7 @@ export default function HolidayCalendarPage() {
             <CardHeader className="pb-2">
               <CardTitle className="flex items-center gap-2 text-sm font-semibold">
                 <ShieldCheck className="h-4 w-4 text-blue-600" />
-                Aturan Hari Kerja & Dasar Perhitungan (BL-10-03)
+ Aturan Hari Kerja & Dasar Perhitungan
               </CardTitle>
               <CardDescription className="text-xs">
                 Digunakan otomatis oleh modul Cuti, Lembur Hari Libur, dan Rekap Kehadiran.
@@ -321,7 +381,7 @@ export default function HolidayCalendarPage() {
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-sm font-semibold text-slate-800">
               <Lock className="h-4 w-4 text-slate-600" />
-              Proteksi Periode Terkunci (BL-10-04)
+ Proteksi Periode Terkunci
             </CardTitle>
             <CardDescription className="text-xs">
               Perubahan kalender setelah periode terkunci tidak mengubah hasil perhitungan periode
@@ -356,19 +416,20 @@ export default function HolidayCalendarPage() {
 
       <FilterPanel>
         <div className="flex flex-wrap items-center gap-3">
-          <select
-            aria-label="Filter Tahun"
+          <YearPicker
+            ariaLabel="Filter Tahun"
             value={yearFilter}
-            onChange={(e) => setYearFilter(e.target.value)}
-            className="h-9 rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-700"
-          >
-            <option value="">Semua Tahun</option>
-            <option value="2026">2026</option>
-            <option value="2027">2027</option>
-          </select>
-          <SegmentedFilter
+            onChange={setYearFilter}
+            placeholder="Semua Tahun"
+            allowClear
+            className="w-40"
+          />
+          <SearchableSelect
+            ariaLabel="Filter Jenis Libur"
             value={typeFilter}
             onChange={(val) => setTypeFilter(val as 'ALL' | HolidayType)}
+            placeholder="Semua Jenis"
+            className="w-44"
             options={[
               { value: 'ALL', label: 'Semua Jenis' },
               { value: 'NATIONAL', label: 'Nasional' },
@@ -397,7 +458,7 @@ export default function HolidayCalendarPage() {
           description="Tambahkan hari libur nasional atau perusahaan untuk tahun yang dipilih."
           action={
             canManage ? (
-              <Button onClick={() => setCreateOpen(true)}>
+              <Button onClick={openCreateHoliday}>
                 <Plus className="mr-2 h-4 w-4" />
                 Tambah Hari Libur
               </Button>
@@ -405,48 +466,69 @@ export default function HolidayCalendarPage() {
           }
         />
       ) : (
-        <DataTable columns={columns} data={items} rowKey={(row) => row.id} />
+        <div className="space-y-4">
+          <DataTable columns={columns} data={paginatedItems} rowKey={(row) => row.id} />
+          <Pagination
+            meta={{
+              page: currentPage,
+              per_page: perPage,
+              total: items.length,
+              total_pages: totalPages,
+            }}
+            onPageChange={setPage}
+            perPage={perPage}
+            onPerPageChange={(next) => {
+              setPerPage(next);
+              setPage(1);
+            }}
+          />
+        </div>
       )}
 
-      {/* Create Holiday Dialog */}
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      {/* Create / Edit Holiday Dialog */}
+      <Dialog
+        open={createOpen}
+        onOpenChange={(open) => {
+          setCreateOpen(open);
+          if (!open) setEditingHoliday(null);
+        }}
+      >
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Tambah Hari Libur</DialogTitle>
+            <DialogTitle>{editingHoliday ? 'Ubah Hari Libur' : 'Tambah Hari Libur'}</DialogTitle>
             <DialogDescription>
-              Hari libur tidak dapat ditambahkan pada periode yang sudah dikunci (BL-10-04).
+              Hari libur tidak dapat ditambahkan atau diubah pada periode yang sudah dikunci.
             </DialogDescription>
           </DialogHeader>
           <form
             className="space-y-4"
             onSubmit={(e) => {
               e.preventDefault();
-              createHolidayMutation.mutate();
+              saveHolidayMutation.mutate();
             }}
           >
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField label="Tanggal" htmlFor="holiday-date" required>
-                <Input
+                <DatePicker
                   id="holiday-date"
-                  type="date"
                   value={holidayForm.date}
-                  onChange={(e) => setHolidayForm((f) => ({ ...f, date: e.target.value }))}
-                  required
+                  onChange={(val) => setHolidayForm((f) => ({ ...f, date: val }))}
                 />
               </FormField>
               <FormField label="Jenis Libur" htmlFor="holiday-type" required>
-                <select
+                <SearchableSelect
                   id="holiday-type"
                   value={holidayForm.type}
-                  onChange={(e) =>
-                    setHolidayForm((f) => ({ ...f, type: e.target.value as HolidayType }))
+                  onChange={(val) =>
+                    setHolidayForm((f) => ({ ...f, type: val as HolidayType }))
                   }
-                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm"
-                >
-                  <option value="NATIONAL">Libur Nasional</option>
-                  <option value="JOINT_LEAVE">Cuti Bersama</option>
-                  <option value="COMPANY">Libur Perusahaan</option>
-                </select>
+                  placeholder="Pilih jenis libur..."
+                  options={[
+                    { value: 'NATIONAL', label: 'Libur Nasional' },
+                    { value: 'JOINT_LEAVE', label: 'Cuti Bersama' },
+                    { value: 'COMPANY', label: 'Libur Perusahaan' },
+                  ]}
+                />
               </FormField>
             </div>
             <FormField label="Nama Hari Libur" htmlFor="holiday-name" required>
@@ -502,8 +584,12 @@ export default function HolidayCalendarPage() {
               <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
                 Batal
               </Button>
-              <Button type="submit" disabled={createHolidayMutation.isPending}>
-                {createHolidayMutation.isPending ? 'Menyimpan...' : 'Simpan'}
+              <Button type="submit" disabled={saveHolidayMutation.isPending}>
+                {saveHolidayMutation.isPending
+                  ? 'Menyimpan...'
+                  : editingHoliday
+                    ? 'Simpan Perubahan'
+                    : 'Simpan'}
               </Button>
             </DialogFooter>
           </form>
@@ -514,7 +600,7 @@ export default function HolidayCalendarPage() {
       <Dialog open={ruleDialogOpen} onOpenChange={setRuleDialogOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Aturan Hari Kerja (BL-10-03)</DialogTitle>
+ <DialogTitle>Aturan Hari Kerja</DialogTitle>
             <DialogDescription>
               Atur pola hari kerja standar dan pengali lembur hari libur.
             </DialogDescription>
@@ -527,11 +613,11 @@ export default function HolidayCalendarPage() {
             }}
           >
             <FormField label="Pola Hari Kerja" htmlFor="rule-pattern">
-              <select
+              <SearchableSelect
                 id="rule-pattern"
                 value={ruleForm.pattern}
-                onChange={(e) => {
-                  const pat = e.target.value as WorkdayPattern;
+                onChange={(val) => {
+                  const pat = val as WorkdayPattern;
                   setRuleForm((r) => ({
                     ...r,
                     pattern: pat,
@@ -543,12 +629,13 @@ export default function HolidayCalendarPage() {
                           : r.working_days,
                   }));
                 }}
-                className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-sm"
-              >
-                <option value="FIVE_DAY">5 Hari Kerja (Senin – Jumat)</option>
-                <option value="SIX_DAY">6 Hari Kerja (Senin – Sabtu)</option>
-                <option value="CUSTOM">Kustom</option>
-              </select>
+                placeholder="Pilih pola hari kerja..."
+                options={[
+                  { value: 'FIVE_DAY', label: '5 Hari Kerja (Senin – Jumat)' },
+                  { value: 'SIX_DAY', label: '6 Hari Kerja (Senin – Sabtu)' },
+                  { value: 'CUSTOM', label: 'Kustom' },
+                ]}
+              />
             </FormField>
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField label="Jam Standar / Hari" htmlFor="rule-hours">
@@ -606,7 +693,7 @@ export default function HolidayCalendarPage() {
         open={Boolean(deleteTarget)}
         onOpenChange={(open) => !open && setDeleteTarget(null)}
         title="Hapus Hari Libur"
-        description={`Hapus "${deleteTarget?.name}" (${deleteTarget?.date}) dari kalender libur?`}
+        description={`Hapus "${deleteTarget?.name}" (${formatDateDMY(deleteTarget?.date)}) dari kalender libur?`}
         confirmLabel="Hapus"
         variant="destructive"
         isPending={deleteHolidayMutation.isPending}

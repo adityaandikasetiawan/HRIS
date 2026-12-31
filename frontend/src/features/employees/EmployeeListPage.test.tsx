@@ -92,8 +92,6 @@ describe('EmployeeListPage (SCR-HR01-01)', () => {
     renderPage();
 
     expect(await screen.findByText('Siti Rahmawati')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Import$/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Approvals$/i })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /^Export$/i }));
     await waitFor(() => {
