@@ -266,17 +266,17 @@ export function CompanyAttendanceRecapPage() {
           <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4 text-xs text-slate-700">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="outline">
-                Anti-Duplikat: {policy.duplicate_window_minutes} mnt (BL-09-01)
+ Anti-Duplikat: {policy.duplicate_window_minutes} mnt
               </Badge>
               <Badge variant="outline">
-                Toleransi Telat: {policy.default_grace_period_minutes} mnt (BL-09-02)
+ Toleransi Telat: {policy.default_grace_period_minutes} mnt
               </Badge>
               <Badge variant={policy.geofence_enabled ? 'info' : 'secondary'}>
                 Geofence:{' '}
                 {policy.geofence_enabled
                   ? `${policy.geofence_radius_meters}m · ${policy.geofence_enforcement}`
                   : 'Nonaktif'}{' '}
-                (BL-09-03)
+
               </Badge>
             </div>
             <span className="text-[11px] text-slate-500">
@@ -346,8 +346,8 @@ export function CompanyAttendanceRecapPage() {
           <DialogHeader>
             <DialogTitle>Konfigurasi Kebijakan Kehadiran</DialogTitle>
             <DialogDescription>
-              Atur jendela duplikasi (BL-09-01), toleransi keterlambatan (BL-09-02), dan aturan
-              geofence (BL-09-03).
+ Atur jendela duplikasi, toleransi keterlambatan, dan aturan
+ geofence.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">

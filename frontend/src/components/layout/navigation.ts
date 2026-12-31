@@ -316,7 +316,7 @@ export const SIDEBAR_NAVIGATION: NavItemConfig[] = [
         permission: 'attendance.read',
         children: [
           {
-            label: 'Shift Definitions',
+            label: 'Master Shift',
             to: '/shifts/definitions',
             icon: Clock,
             permission: 'attendance.read',

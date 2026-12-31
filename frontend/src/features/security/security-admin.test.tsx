@@ -110,7 +110,7 @@ describe('HRS-193 Security & Administration Screens', () => {
     renderPage(<AccountSecurityPage />);
     await user.click(screen.getByRole('tab', { name: /Security/i }));
 
-    expect(await screen.findByText(/Required by Policy \(BL-39-02\)/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Required by Policy/i)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Enable MFA/i }));
 
     expect(await screen.findByText('JBSWY3DPEHPK3PXP')).toBeInTheDocument();

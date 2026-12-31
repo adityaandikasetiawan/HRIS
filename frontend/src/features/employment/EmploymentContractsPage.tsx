@@ -445,7 +445,7 @@ export default function EmploymentContractsPage() {
         </>
       )}
 
-      {/* BL-03-01 & BL-03-06: Versioned Contract Rules & UU 27/2026 Regulatory Parameters */}
+ {/* Versioned Contract Rules & UU 27/2026 Regulatory Parameters */}
       <Dialog open={policyDialogOpen} onOpenChange={setPolicyDialogOpen}>
         <DialogContent className="max-h-[85vh] max-w-4xl overflow-y-auto">
           <DialogHeader>
@@ -477,7 +477,7 @@ export default function EmploymentContractsPage() {
 
             <div className="space-y-2">
               <h3 className="text-sm font-semibold text-slate-900">
-                Tabel Aturan per Jenis Kontrak (BL-03-01)
+ Tabel Aturan per Jenis Kontrak
               </h3>
               <div className="overflow-x-auto rounded-lg border border-slate-200">
                 <table className="w-full text-left text-xs">
@@ -573,7 +573,7 @@ export default function EmploymentContractsPage() {
 
             <div className="space-y-2">
               <h3 className="text-sm font-semibold text-slate-900">
-                Parameter Regulasi UU 27/2026 Tanpa Rilis (BL-03-06)
+ Parameter Regulasi UU 27/2026 Tanpa Rilis
               </h3>
               <div className="space-y-2">
                 {draftRegParams.map((param, idx) => (

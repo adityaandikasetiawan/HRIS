@@ -27,7 +27,6 @@ import {
   Pagination,
   SearchableSelect,
   SearchInput,
-  SegmentedFilter,
   StatusBadge,
   type ColumnDef,
 } from '@/components/shared';
@@ -760,7 +759,7 @@ export function OrgPlacementPage() {
         title="Placements & Reporting"
         description="Manage employee unit placements, direct managers, and unit heads."
         actions={
-          <SegmentedFilter
+          <SearchableSelect
             ariaLabel="Placement view mode"
             value={activeTab}
             onChange={(val) => {
@@ -769,6 +768,8 @@ export function OrgPlacementPage() {
               );
               setPage(1);
             }}
+            placeholder="Select view..."
+            className="w-56"
             options={[
               { label: 'Employee Placements', value: 'placements' },
               { label: 'Branch Heads', value: 'branch-heads' },

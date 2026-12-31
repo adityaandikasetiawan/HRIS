@@ -119,7 +119,7 @@ export default function GenerateLetterPage() {
     onSuccess: (created) => {
       notifySuccess(
         'Surat berhasil diterbitkan',
-        `${created.letter_number} terkunci pada template v${created.template_version} (BL-04-04).`
+ `${created.letter_number} terkunci pada template v${created.template_version}.`
       );
       setTitle('');
       setCustomValues({});
@@ -203,7 +203,7 @@ export default function GenerateLetterPage() {
     <div className="space-y-6">
       <PageHeader
         title="Buat Surat dari Template"
-        description="Terbitkan surat resmi karyawan dari template aktif. Setiap surat mengunci versi template dan snapshot data saat diterbitkan (BL-04-04)."
+ description="Terbitkan surat resmi karyawan dari template aktif. Setiap surat mengunci versi template dan snapshot data saat diterbitkan."
       />
 
       {canGenerate ? (
@@ -362,7 +362,7 @@ export default function GenerateLetterPage() {
           <DialogHeader>
             <DialogTitle>{snapshotTarget?.letter_number}</DialogTitle>
             <DialogDescription>
-              Terkunci pada template {snapshotTarget?.template_code} versi v{snapshotTarget?.template_version} (BL-04-04)
+ Terkunci pada template {snapshotTarget?.template_code} versi v{snapshotTarget?.template_version}
             </DialogDescription>
           </DialogHeader>
           {snapshotTarget ? (

@@ -555,7 +555,7 @@ export function AccountSecurityPage() {
               {mfaQuery.data ? (
                 <div className="flex items-center gap-2">
                   {mfaQuery.data.required_by_policy ? (
-                    <Badge variant="warning">Required by Policy (BL-39-02)</Badge>
+ <Badge variant="warning">Required by Policy</Badge>
                   ) : null}
                   <StatusBadge status={mfaQuery.data.enabled ? 'ACTIVE' : 'INACTIVE'} />
                 </div>
@@ -659,7 +659,7 @@ export function AccountSecurityPage() {
                     <p className="font-semibold text-slate-900">MFA is currently not enabled</p>
                     <p className="mt-0.5">
                       Privileged roles (Super Admin, HR, Payroll, Finance, IT Security) are
-                      required to enable MFA under security policy BL-39-02.
+ required to enable MFA under security policy.
                     </p>
                   </div>
                 </div>

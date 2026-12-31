@@ -108,7 +108,7 @@ describe('ShiftDefinitionsPage (SCR-HR10-01)', () => {
 
     renderPage();
 
-    expect(await screen.findByText(/Belum ada definisi shift/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Belum ada data shift/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Tambah Shift/i })).not.toBeInTheDocument();
   });
 
@@ -120,7 +120,7 @@ describe('ShiftDefinitionsPage (SCR-HR10-01)', () => {
 
     renderPage();
 
-    expect(await screen.findByText(/Gagal memuat definisi shift/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Gagal memuat data shift/i)).toBeInTheDocument();
     expect(screen.getByText(/Server shift tidak tersedia/i)).toBeInTheDocument();
   });
 });

@@ -261,7 +261,7 @@ export function AuditLogsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Audit Logs"
-        description="Immutable security and operational change trail across HRIS modules. Entries cannot be edited or deleted (BL-39-05)."
+ description="Immutable security and operational change trail across HRIS modules. Entries cannot be edited or deleted."
       />
 
       <FilterPanel>

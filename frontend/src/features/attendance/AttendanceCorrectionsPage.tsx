@@ -14,8 +14,8 @@ import {
   FormField,
   LoadingState,
   PageHeader,
+  SearchableSelect,
   SearchInput,
-  SegmentedFilter,
   StatusBadge,
   type ColumnDef,
 } from '@/components/shared';
@@ -93,7 +93,7 @@ export function AttendanceCorrectionsPage() {
     onSuccess: (res) => {
       const msg = res.data.is_locked_period_adjustment
         ? `Periode terkunci — dicatat sebagai penyesuaian periode ${res.data.adjustment_target_period} (BRL-03).`
-        : 'Nilai asli tetap tersimpan hingga koreksi disetujui (BL-09-04).';
+        : 'Nilai asli tetap tersimpan hingga koreksi disetujui.';
       notifySuccess('Pengajuan koreksi dikirim', msg);
       setCreateOpen(false);
       setReason('');
@@ -152,7 +152,7 @@ export function AttendanceCorrectionsPage() {
     },
     {
       key: 'values',
-      header: 'Nilai Asli → Usulan (BL-09-04)',
+      header: 'Nilai Asli → Usulan',
       render: (r) => (
         <div className="space-y-0.5 font-mono text-xs tabular-nums">
           <p className="text-slate-500">
@@ -198,41 +198,41 @@ export function AttendanceCorrectionsPage() {
     },
     ...(canDecide
       ? [
-          {
-            key: 'actions',
-            header: 'Persetujuan',
-            className: 'text-right',
-            render: (r: AttendanceCorrectionItem) =>
-              r.status === 'PENDING' ? (
-                <div className="flex justify-end gap-1.5">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      setDecisionTarget({ item: r, decision: 'APPROVED' });
-                      setReviewNotes('');
-                    }}
-                  >
-                    <Check className="h-3.5 w-3.5 text-emerald-600" />
-                    Setujui
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      setDecisionTarget({ item: r, decision: 'REJECTED' });
-                      setReviewNotes('');
-                    }}
-                  >
-                    <X className="h-3.5 w-3.5 text-rose-600" />
-                    Tolak
-                  </Button>
-                </div>
-              ) : (
-                <span className="text-xs text-slate-400">Selesai</span>
-              ),
-          },
-        ]
+        {
+          key: 'actions',
+          header: 'Persetujuan',
+          className: 'text-right',
+          render: (r: AttendanceCorrectionItem) =>
+            r.status === 'PENDING' ? (
+              <div className="flex justify-end gap-1.5">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setDecisionTarget({ item: r, decision: 'APPROVED' });
+                    setReviewNotes('');
+                  }}
+                >
+                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                  Setujui
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setDecisionTarget({ item: r, decision: 'REJECTED' });
+                    setReviewNotes('');
+                  }}
+                >
+                  <X className="h-3.5 w-3.5 text-rose-600" />
+                  Tolak
+                </Button>
+              </div>
+            ) : (
+              <span className="text-xs text-slate-400">Selesai</span>
+            ),
+        },
+      ]
       : []),
   ];
 
@@ -240,7 +240,7 @@ export function AttendanceCorrectionsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Pengajuan Koreksi Kehadiran"
-        description="Koreksi jam masuk/pulang dengan penyimpanan nilai asli (BL-09-04) dan penyesuaian periode terkunci (BL-09-05 / BRL-03)."
+        description="Koreksi jam masuk/pulang dengan penyimpanan nilai asli dan penyesuaian periode terkunci (BRL-03)."
         actions={
           canCreate ? (
             <Button onClick={() => setCreateOpen(true)}>
@@ -258,9 +258,12 @@ export function AttendanceCorrectionsPage() {
           setSearch('');
         }}
       >
-        <SegmentedFilter
+        <SearchableSelect
+          ariaLabel="Filter status koreksi"
           value={statusFilter}
           onChange={setStatusFilter}
+          placeholder="Semua Status"
+          className="w-48"
           options={[
             { label: 'Semua', value: '' },
             { label: 'Pending', value: 'PENDING' },

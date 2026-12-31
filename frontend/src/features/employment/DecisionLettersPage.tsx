@@ -491,7 +491,7 @@ export default function DecisionLettersPage() {
     <div className="space-y-6">
       <PageHeader
         title="Surat Keputusan (SK)"
-        description="Arsip dan penerbitan Surat Keputusan resmi. Nomor SK dibuat otomatis sesuai format yang dikonfigurasi dan tidak dapat diubah (BL-03-05)."
+ description="Arsip dan penerbitan Surat Keputusan resmi. Nomor SK dibuat otomatis sesuai format yang dikonfigurasi dan tidak dapat diubah."
         actions={
           <>
             {canConfigureFormat ? (
@@ -595,7 +595,7 @@ export default function DecisionLettersPage() {
         </>
       )}
 
-      {/* Issue SK Dialog (BL-03-05 immutable auto number) */}
+ {/* Issue SK Dialog (immutable auto number) */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="max-h-[85vh] max-w-xl overflow-y-auto">
           <DialogHeader>
@@ -611,7 +611,7 @@ export default function DecisionLettersPage() {
           >
             <FormField
               label="Nomor SK (Otomatis & Terkunci)"
-              hint="Sesuai BL-03-05, nomor SK dibuat otomatis saat penerbitan dan tidak dapat disunting."
+ hint="Sesuai, nomor SK dibuat otomatis saat penerbitan dan tidak dapat disunting."
             >
               <Input
                 aria-label="Nomor SK Otomatis"

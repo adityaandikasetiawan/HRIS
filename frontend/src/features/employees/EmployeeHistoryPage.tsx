@@ -12,7 +12,6 @@ import {
   LoadingState,
   PageHeader,
   SearchableSelect,
-  SegmentedFilter,
   StatusBadge,
 } from '@/components/shared';
 import { UserAvatar } from '@/components/ui/avatar';
@@ -90,9 +89,12 @@ export function EmployeeHistoryPage() {
           setChangeTypeFilter('');
         }}
       >
-        <SegmentedFilter
+        <SearchableSelect
+          ariaLabel="Filter by apply status"
           value={statusFilter}
           onChange={(v) => setStatusFilter(v as 'ALL' | 'APPLIED' | 'SCHEDULED')}
+          placeholder="All"
+          className="w-48"
           options={[
             { value: 'ALL', label: `All (${resolvedItems.length})` },
             {
@@ -152,7 +154,7 @@ export function EmployeeHistoryPage() {
                           {item.change_type.replace(/_/g, ' ')}
                         </Badge>
                         <Badge variant={isScheduled ? 'warning' : 'success'}>
-                          {isScheduled ? 'Scheduled (BL-01-03)' : 'Applied'}
+ {isScheduled ? 'Scheduled' : 'Applied'}
                         </Badge>
                         <span className="font-display text-sm font-semibold text-slate-900 tabular-nums">
                           Effective {formatDateDMY(item.effective_date)}

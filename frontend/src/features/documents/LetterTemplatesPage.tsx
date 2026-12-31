@@ -117,7 +117,7 @@ export default function LetterTemplatesPage() {
       notifySuccess(
         editing ? `Template diperbarui ke v${saved.current_version}` : 'Template surat dibuat',
         editing
-          ? 'Versi baru diterbitkan; surat lama yang sudah terbit tetap memakai versi sebelumnya (BL-04-04).'
+ ? 'Versi baru diterbitkan; surat lama yang sudah terbit tetap memakai versi sebelumnya.'
           : undefined
       );
       setDialogOpen(false);
@@ -237,7 +237,7 @@ export default function LetterTemplatesPage() {
     <div className="space-y-6">
       <PageHeader
         title="Template Surat"
-        description="Kelola template SK, kontrak, dan surat keterangan berversi. Setiap revisi membuat versi baru tanpa mengubah surat yang sudah diterbitkan (BL-04-04)."
+ description="Kelola template SK, kontrak, dan surat keterangan berversi. Setiap revisi membuat versi baru tanpa mengubah surat yang sudah diterbitkan."
         actions={
           canManage ? (
             <Button onClick={openCreate}>
@@ -297,7 +297,7 @@ export default function LetterTemplatesPage() {
             </DialogTitle>
             <DialogDescription>
               {editing
-                ? 'Mengubah isi template akan menerbitkan versi baru; surat lama tetap mengunci versi saat dibuat (BL-04-04).'
+ ? 'Mengubah isi template akan menerbitkan versi baru; surat lama tetap mengunci versi saat dibuat.'
                 : 'Gunakan format {{nama_variabel}} untuk menyisipkan data karyawan secara otomatis.'}
             </DialogDescription>
           </DialogHeader>
@@ -383,7 +383,7 @@ export default function LetterTemplatesPage() {
           <DialogHeader>
             <DialogTitle>Riwayat Versi — {historyTarget?.name}</DialogTitle>
             <DialogDescription>
-              Setiap versi disimpan permanen untuk menjamin integritas surat yang diterbitkan (BL-04-04).
+ Setiap versi disimpan permanen untuk menjamin integritas surat yang diterbitkan.
             </DialogDescription>
           </DialogHeader>
           <div className="max-h-96 space-y-3 overflow-y-auto">

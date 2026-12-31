@@ -207,7 +207,7 @@ export function RetentionPoliciesPage() {
     <div className="space-y-5">
       <PageHeader
         title="Data Retention Policies"
-        description="Configure scheduled archive, anonymization, and purge jobs. Legal holds suspend scheduled deletion (BL-39-08)."
+ description="Configure scheduled archive, anonymization, and purge jobs. Legal holds suspend scheduled deletion."
         actions={
           canManage ? (
             <Button type="button" onClick={openCreate}>

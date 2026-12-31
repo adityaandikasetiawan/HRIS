@@ -179,7 +179,7 @@ export function MyAttendanceRecapPage() {
           <CardContent className="p-5">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-xs font-medium text-slate-500">Terlambat (BL-09-02)</p>
+ <p className="text-xs font-medium text-slate-500">Terlambat</p>
                 <p className="mt-1.5 text-2xl font-bold tabular-nums text-slate-900">
                   {stats.late} hari
                 </p>

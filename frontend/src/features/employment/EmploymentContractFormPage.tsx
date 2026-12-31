@@ -254,7 +254,7 @@ export default function EmploymentContractFormPage() {
           <CardHeader>
             <CardTitle>Detail Kontrak</CardTitle>
             <CardDescription>
-              Sistem akan menolak dua kontrak aktif yang tanggalnya tumpang tindih (BL-03-03).
+ Sistem akan menolak dua kontrak aktif yang tanggalnya tumpang tindih.
             </CardDescription>
           </CardHeader>
           <CardContent>

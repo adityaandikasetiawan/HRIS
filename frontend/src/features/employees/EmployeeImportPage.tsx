@@ -1,196 +1,205 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import * as XLSX from 'xlsx';
 import { Link } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import {
-  AlertTriangle,
-  ArrowLeft,
-  CheckCircle2,
-  Download,
-  FileSpreadsheet,
-  Upload,
-} from 'lucide-react';
-import { apiRequest, ApiError } from '@/lib/api-client';
-import type {
-  EmployeeImportApplyResult,
-  EmployeeImportRowValidation,
-  EmployeeImportValidationResult,
-} from '@/types/api';
-import { DataTable, EmptyState, PageHeader, type ColumnDef } from '@/components/shared';
-import { Badge } from '@/components/ui/badge';
+import { ArrowLeft, Download, FileSpreadsheet } from 'lucide-react';
+import { apiDownload, apiRequest, ApiError } from '@/lib/api-client';
+import type { BulkImportEmployeesResult } from '@/types/api';
+import { FileDropzone, PageHeader, Pagination, SearchInput } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/components/ui/toast';
 
-const CSV_TEMPLATE = [
-  'employee_number,full_name,nik,company_email,branch_code,department_code,position_code,join_date,employment_type',
-  'EMP-0201,Rina Kartika,3171010101950201,rina.kartika@hris.local,HQ-JKT,ENG,SWE,2026-12-23,PERMANENT',
-  'EMP-0202,Bagus Santoso,3171010101960202,bagus.santoso@hris.local,BDG-01,ENG,SWE,2026-12-23,CONTRACT',
-].join('\n');
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]!);
+  }
+  return btoa(binary);
+}
 
-export function parseImportCsv(csvText: string): Array<Record<string, string>> {
-  const lines = csvText
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-  if (lines.length < 2) return [];
-  const headers = lines[0]!.split(',').map((h) => h.trim().toLowerCase());
-  return lines.slice(1).map((line) => {
-    const cols = line.split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
-    const row: Record<string, string> = {};
-    headers.forEach((h, i) => {
-      row[h] = cols[i] ?? '';
-    });
-    return row;
+function parseSpreadsheetFilePreview(buffer: ArrayBuffer): { headers: string[]; rows: string[][] } {
+  const workbook = XLSX.read(buffer, { type: 'array', raw: false });
+  const firstSheetName = workbook.SheetNames[0];
+  if (!firstSheetName) return { headers: [], rows: [] };
+  const sheet = workbook.Sheets[firstSheetName];
+  if (!sheet) return { headers: [], rows: [] };
+
+  const rawRows = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+    header: 1,
+    defval: '',
+    raw: false,
   });
+
+  const cleaned = rawRows
+    .map((row) => row.map((cell) => String(cell ?? '').trim()))
+    .filter((row) => row.some((cell) => cell.length > 0));
+
+  if (cleaned.length === 0) return { headers: [], rows: [] };
+  return {
+    headers: cleaned[0] ?? [],
+    rows: cleaned.slice(1),
+  };
+}
+
+const EXPECTED_IMPORT_HEADERS = [
+  'employee_number',
+  'nik',
+  'full_name',
+  'npwp',
+  'gender',
+  'place_of_birth',
+  'date_of_birth',
+  'marital_status',
+  'nationality',
+  'phone_number',
+  'company_email',
+  'personal_email',
+  'join_date',
+  'employment_type',
+  'employment_status',
+  'branch_code',
+  'department_code',
+  'division_code',
+  'position_code',
+  'job_level_code',
+  'direct_manager_number',
+  'contract_start_date',
+  'contract_end_date',
+  'probation_end_date',
+  'street_address',
+  'city',
+  'province',
+  'postal_code',
+  'country',
+  'emergency_contact_name',
+  'emergency_relationship',
+  'emergency_phone',
+  'bpjs_kesehatan',
+  'bpjs_ketenagakerjaan',
+  'bank_name',
+  'bank_account_number',
+  'bank_account_holder',
+];
+
+function validateImportTemplateHeaders(headers: string[]): string | null {
+  if (headers.length === 0) return null;
+  const normalized = headers.map((h) => h.trim().toLowerCase());
+  const isExact =
+    normalized.length === EXPECTED_IMPORT_HEADERS.length &&
+    EXPECTED_IMPORT_HEADERS.every((col, idx) => normalized[idx] === col);
+  if (isExact) return null;
+
+  const missing = EXPECTED_IMPORT_HEADERS.filter((h) => !normalized.includes(h));
+  const extra = normalized.filter((h) => !EXPECTED_IMPORT_HEADERS.includes(h));
+  if (missing.length > 0 || extra.length > 0) {
+    const parts: string[] = ['File tidak sesuai template import.'];
+    if (missing.length > 0) {
+      parts.push(`Kolom kurang: ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? '...' : ''}.`);
+    }
+    if (extra.length > 0) {
+      parts.push(`Kolom tidak dikenal: ${extra.slice(0, 5).join(', ')}.`);
+    }
+    return parts.join(' ');
+  }
+  return 'Urutan kolom file tidak sesuai dengan template import. Silakan download template terbaru.';
 }
 
 export function EmployeeImportPage() {
   const queryClient = useQueryClient();
   const { notifySuccess, notifyError } = useToast();
 
-  const [csvText, setCsvText] = useState('');
-  const [validation, setValidation] = useState<EmployeeImportValidationResult | null>(null);
+  const [importFileName, setImportFileName] = useState<string | null>(null);
+  const [importFileBase64, setImportFileBase64] = useState('');
+  const [importPreview, setImportPreview] = useState<{ headers: string[]; rows: string[][] }>({
+    headers: [],
+    rows: [],
+  });
   const [applyValidOnly, setApplyValidOnly] = useState(false);
-  const [applyResult, setApplyResult] = useState<EmployeeImportApplyResult | null>(null);
+  const [importResult, setImportResult] = useState<BulkImportEmployeesResult | null>(null);
+  const [previewSearch, setPreviewSearch] = useState('');
+  const [previewPage, setPreviewPage] = useState(1);
+  const [previewPerPage, setPreviewPerPage] = useState(10);
 
-  const validateMutation = useMutation({
-    mutationFn: async (text: string) => {
-      const rows = parseImportCsv(text);
-      if (rows.length === 0) {
-        throw new ApiError(422, 'EMPTY_CSV', 'CSV harus memiliki header dan minimal 1 baris data.');
-      }
-      return apiRequest<EmployeeImportValidationResult>('/employees/import/validate', {
+  const resetImportState = () => {
+    setImportFileName(null);
+    setImportFileBase64('');
+    setImportPreview({ headers: [], rows: [] });
+    setImportResult(null);
+    setApplyValidOnly(false);
+    setPreviewSearch('');
+    setPreviewPage(1);
+  };
+
+  const importMutation = useMutation({
+    mutationFn: async () =>
+      apiRequest<BulkImportEmployeesResult>('/employees/import', {
         method: 'POST',
-        body: { rows },
-      });
-    },
-    onSuccess: (res) => {
-      setValidation(res.data);
-      setApplyValidOnly(false);
-      setApplyResult(null);
-      if (res.data.error_rows === 0) {
-        notifySuccess('Validasi lulus', `Seluruh ${res.data.valid_rows} baris valid dan siap diterapkan.`);
-      } else {
+        body: { file_base64: importFileBase64, apply_valid_only: applyValidOnly },
+      }),
+    onSuccess: async (res) => {
+      setImportResult(res.data);
+      if (res.data.applied_count > 0) {
+        notifySuccess(
+          'Import completed',
+          `${res.data.applied_count} of ${res.data.total_rows} rows imported.`
+        );
+        await queryClient.invalidateQueries({ queryKey: ['employees'] });
+        await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+        if (res.data.error_count === 0) {
+          resetImportState();
+        }
+      } else if (res.data.blocked_by_errors) {
         notifyError(
-          'Ditemukan kesalahan validasi',
-          `${res.data.error_rows} dari ${res.data.total_rows} baris memiliki kesalahan (BL-01-04).`
+          'Import blocked by validation errors',
+          `${res.data.error_count} error(s) found. Fix errors or enable "Apply valid rows only".`
         );
       }
     },
     onError: (err) => {
-      notifyError('Validasi gagal', err instanceof ApiError ? err.message : undefined);
+      notifyError('Import failed', err instanceof ApiError ? err.message : undefined);
     },
   });
 
-  const applyMutation = useMutation({
-    mutationFn: async () => {
-      if (!validation) throw new Error('No validated rows');
-      return apiRequest<EmployeeImportApplyResult>('/employees/import/apply', {
-        method: 'POST',
-        body: {
-          rows: validation.rows,
-          apply_valid_only: applyValidOnly,
-        },
-      });
-    },
-    onSuccess: (res) => {
-      setApplyResult(res.data);
-      notifySuccess(
-        'Impor karyawan selesai',
-        `${res.data.imported_count} karyawan berhasil dibuat (${res.data.skipped_count} dilewati).`
-      );
-      void queryClient.invalidateQueries({ queryKey: ['employees'] });
-      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-    },
-    onError: (err) => {
-      notifyError('Impor gagal', err instanceof ApiError ? err.message : undefined);
-    },
-  });
+  const templateError = validateImportTemplateHeaders(importPreview.headers);
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const text = await file.text();
-    setCsvText(text);
-    setValidation(null);
-    setApplyResult(null);
-  };
-
-  const handleDownloadTemplate = () => {
-    const blob = new Blob([CSV_TEMPLATE], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'employee-import-template.csv';
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const canApply = Boolean(
-    validation &&
-      validation.valid_rows > 0 &&
-      (validation.error_rows === 0 || applyValidOnly)
+  const indexedPreviewRows = useMemo(
+    () => importPreview.rows.map((row, idx) => ({ rowNumber: idx + 1, cells: row })),
+    [importPreview.rows]
   );
 
-  const columns: ColumnDef<EmployeeImportRowValidation>[] = [
-    {
-      key: 'row_number',
-      header: 'Baris',
-      render: (r) => <span className="font-mono text-xs text-slate-500">#{r.row_number}</span>,
-    },
-    {
-      key: 'employee_number',
-      header: 'Employee #',
-      render: (r) => <span className="font-mono text-xs font-semibold">{r.employee_number || '-'}</span>,
-    },
-    {
-      key: 'full_name',
-      header: 'Nama Lengkap',
-      render: (r) => <span className="text-xs font-medium text-slate-900">{r.full_name || '-'}</span>,
-    },
-    {
-      key: 'nik',
-      header: 'NIK',
-      render: (r) => <span className="font-mono text-xs text-slate-600">{r.nik || '-'}</span>,
-    },
-    {
-      key: 'unit',
-      header: 'Cabang / Dept / Jabatan',
-      render: (r) => (
-        <span className="font-mono text-xs text-slate-600">
-          {[r.branch_code, r.department_code, r.position_code].filter(Boolean).join(' / ') || '-'}
-        </span>
-      ),
-    },
-    {
-      key: 'status',
-      header: 'Hasil Validasi',
-      render: (r) =>
-        r.is_valid ? (
-          <Badge variant="success">Valid</Badge>
-        ) : (
-          <div className="space-y-1">
-            <Badge variant="danger">Error ({r.errors.length})</Badge>
-            <ul className="list-disc pl-4 text-[11px] text-rose-700">
-              {r.errors.map((err, i) => (
-                <li key={i}>{err}</li>
-              ))}
-            </ul>
-          </div>
-        ),
-    },
-  ];
+  const filteredPreviewRows = useMemo(() => {
+    const q = previewSearch.trim().toLowerCase();
+    if (!q) return indexedPreviewRows;
+    return indexedPreviewRows.filter((item) =>
+      item.cells.some((cell) => cell.toLowerCase().includes(q))
+    );
+  }, [indexedPreviewRows, previewSearch]);
+
+  const previewTotalPages = Math.max(1, Math.ceil(filteredPreviewRows.length / previewPerPage));
+  const currentPreviewPage = Math.min(previewPage, previewTotalPages);
+  const paginatedPreviewRows = filteredPreviewRows.slice(
+    (currentPreviewPage - 1) * previewPerPage,
+    currentPreviewPage * previewPerPage
+  );
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Import Employees"
-        description="Impor massal karyawan via CSV dengan validasi seluruh baris dan perlindungan NIK ganda (BL-01-01 & BL-01-04)."
+        description="Impor massal data karyawan menggunakan template Excel dengan validasi kolom dan pratinjau data."
         actions={
           <>
-            <Button type="button" variant="outline" onClick={handleDownloadTemplate}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() =>
+                void apiDownload('/employees/import/template', 'employees-import-template.xlsx')
+              }
+            >
               <Download className="h-4 w-4" />
-              Download Template CSV
+              Download Template
             </Button>
             <Button variant="outline" asChild>
               <Link to="/employees">
@@ -209,164 +218,181 @@ export function EmployeeImportPage() {
               <FileSpreadsheet className="h-5 w-5" />
             </div>
             <div>
-              <CardTitle>1. Unggah atau Tempel Data CSV</CardTitle>
+              <CardTitle>Upload Excel File</CardTitle>
               <CardDescription>
-                Kolom wajib: employee_number, full_name, branch_code, department_code, position_code, join_date.
+                All rows are validated first. Import applies only when 0 errors occur unless &quot;Apply valid rows only&quot; is checked.
               </CardDescription>
             </div>
           </div>
         </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-              <Upload className="h-4 w-4 text-indigo-600" />
-              <span>Pilih File CSV</span>
-              <input
-                type="file"
-                accept=".csv,text/csv"
-                className="sr-only"
-                onChange={handleFileChange}
-              />
-            </label>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setCsvText(CSV_TEMPLATE);
-                setValidation(null);
-                setApplyResult(null);
-              }}
-            >
-              Isi Contoh CSV
-            </Button>
-          </div>
-
-          <textarea
-            aria-label="CSV Data"
-            rows={6}
-            value={csvText}
-            onChange={(e) => {
-              setCsvText(e.target.value);
-              setValidation(null);
-              setApplyResult(null);
+        <CardContent className="min-w-0 space-y-4">
+          <FileDropzone
+            accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+            fileName={importFileName}
+            title="Drag & drop Excel file here, or click to browse"
+            description="Accepted format: .xlsx or .xls"
+            onFileSelect={async (file) => {
+              if (!/\.(xlsx|xls)$/i.test(file.name)) {
+                notifyError('Format file tidak didukung', 'Gunakan file Excel (.xlsx atau .xls).');
+                return;
+              }
+              setImportFileName(file.name);
+              setImportResult(null);
+              try {
+                const buf = await file.arrayBuffer();
+                setImportFileBase64(arrayBufferToBase64(buf));
+                setImportPreview(parseSpreadsheetFilePreview(buf));
+                setPreviewSearch('');
+                setPreviewPage(1);
+              } catch (err) {
+                setImportFileBase64('');
+                setImportPreview({ headers: [], rows: [] });
+                notifyError(
+                  'Gagal membaca file Excel',
+                  err instanceof Error ? err.message : undefined
+                );
+              }
             }}
-            placeholder="Tempel isi CSV di sini atau pilih file CSV di atas..."
-            className="w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3 font-mono text-xs text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none"
+            onClear={resetImportState}
           />
 
-          <div className="flex justify-end">
+          {templateError ? (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+              {templateError}
+            </div>
+          ) : null}
+
+          {importPreview.headers.length > 0 ? (
+            <div className="space-y-3">
+              <div className="w-full min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/80 px-3 py-2 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-slate-700">File Data Preview</span>
+                    <span className="text-slate-500 tabular-nums">
+                      ({filteredPreviewRows.length}
+                      {previewSearch.trim() ? ` dari ${importPreview.rows.length}` : ''} baris)
+                    </span>
+                  </div>
+                  <SearchInput
+                    value={previewSearch}
+                    onChange={(val) => {
+                      setPreviewSearch(val);
+                      setPreviewPage(1);
+                    }}
+                    placeholder="Cari data di pratinjau..."
+                    className="w-full sm:w-64"
+                  />
+                </div>
+                {importPreview.rows.length === 0 ? (
+                  <p className="px-3 py-4 text-center text-xs text-slate-400">
+                    Header detected, no data rows found in this file.
+                  </p>
+                ) : filteredPreviewRows.length === 0 ? (
+                  <p className="px-3 py-4 text-center text-xs text-slate-400">
+                    Tidak ada baris yang cocok dengan pencarian &quot;{previewSearch}&quot;.
+                  </p>
+                ) : (
+                  <div className="max-h-96 w-full overflow-auto">
+                    <table className="w-max min-w-full border-collapse text-left text-xs">
+                      <thead className="sticky top-0 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500 shadow-[inset_0_-1px_0_0_#e2e8f0]">
+                        <tr>
+                          <th className="px-3 py-2 text-slate-400">#</th>
+                          {importPreview.headers.map((header, idx) => (
+                            <th key={`${header}-${idx}`} className="whitespace-nowrap px-3 py-2">
+                              {header}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {paginatedPreviewRows.map((item) => (
+                          <tr key={item.rowNumber} className="hover:bg-slate-50/70">
+                            <td className="px-3 py-2 font-mono text-[11px] text-slate-400 tabular-nums">
+                              {item.rowNumber}
+                            </td>
+                            {importPreview.headers.map((_, cIdx) => (
+                              <td key={cIdx} className="whitespace-nowrap px-3 py-2 text-slate-700">
+                                {item.cells[cIdx] || '-'}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+              <Pagination
+                meta={{
+                  page: currentPreviewPage,
+                  per_page: previewPerPage,
+                  total: filteredPreviewRows.length,
+                  total_pages: previewTotalPages,
+                }}
+                onPageChange={setPreviewPage}
+                perPage={previewPerPage}
+                onPerPageChange={(next) => {
+                  setPreviewPerPage(next);
+                  setPreviewPage(1);
+                }}
+              />
+            </div>
+          ) : importFileBase64 ? (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
+              Tidak ada baris data atau header yang terbaca dari file ini.
+            </div>
+          ) : null}
+
+          <label className="flex items-center gap-2 text-xs text-slate-700">
+            <input
+              type="checkbox"
+              checked={applyValidOnly}
+              onChange={(e) => setApplyValidOnly(e.target.checked)}
+              className="h-4 w-4 rounded border-slate-300"
+            />
+            <span>Terapkan baris valid saja (Apply valid rows only if errors exist)</span>
+          </label>
+
+          <div className="flex justify-end gap-2">
+            {importFileName ? (
+              <Button type="button" variant="outline" onClick={resetImportState}>
+                Clear
+              </Button>
+            ) : null}
             <Button
               type="button"
-              disabled={!csvText.trim() || validateMutation.isPending}
-              onClick={() => validateMutation.mutate(csvText)}
+              disabled={!importFileBase64 || importMutation.isPending || Boolean(templateError)}
+              onClick={() => importMutation.mutate()}
             >
-              {validateMutation.isPending ? 'Memvalidasi...' : 'Validasi Seluruh Baris'}
+              {importMutation.isPending ? 'Validating & Importing...' : 'Run Import'}
             </Button>
           </div>
         </CardContent>
       </Card>
 
-      {validation ? (
+      {importResult ? (
         <Card>
           <CardHeader>
-            <CardTitle>2. Hasil Validasi Baris</CardTitle>
-            <CardDescription>
-              Penerapan hanya diizinkan bila 0 kesalahan, kecuali opsi "Terapkan baris valid" dipilih eksplisit (BL-01-04).
-            </CardDescription>
+            <CardTitle>Import Result</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-5">
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-                <p className="text-xs text-slate-500">Total Baris</p>
-                <p className="mt-1 font-display text-2xl font-bold text-slate-900 tabular-nums">
-                  {validation.total_rows}
-                </p>
-              </div>
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5">
-                <p className="text-xs text-emerald-700">Baris Valid</p>
-                <p className="mt-1 font-display text-2xl font-bold text-emerald-800 tabular-nums">
-                  {validation.valid_rows}
-                </p>
-              </div>
-              <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-3.5">
-                <p className="text-xs text-rose-700">Baris Error</p>
-                <p className="mt-1 font-display text-2xl font-bold text-rose-800 tabular-nums">
-                  {validation.error_rows}
-                </p>
-              </div>
+          <CardContent className="space-y-3 text-xs">
+            <div className="flex flex-wrap gap-4 font-semibold">
+              <span>Total: {importResult.total_rows}</span>
+              <span className="text-emerald-700">Valid: {importResult.valid_count}</span>
+              <span className="text-rose-700">Errors: {importResult.error_count}</span>
+              <span className="text-indigo-700">Applied: {importResult.applied_count}</span>
             </div>
-
-            {validation.rows.length === 0 ? (
-              <EmptyState title="Tidak ada baris yang divalidasi" />
-            ) : (
-              <DataTable
-                columns={columns}
-                data={validation.rows}
-                rowKey={(r) => String(r.row_number)}
-              />
-            )}
-
-            {validation.error_rows > 0 ? (
-              <div className="flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50/80 p-4 text-xs text-amber-900">
-                <div className="flex items-start gap-2.5">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-                  <p>
-                    Ditemukan <strong>{validation.error_rows} baris error</strong>. Secara default
-                    impor diblokir hingga seluruh kesalahan diperbaiki (BL-01-04).
-                  </p>
-                </div>
-                {validation.valid_rows > 0 ? (
-                  <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-amber-950">
-                    <input
-                      type="checkbox"
-                      checked={applyValidOnly}
-                      onChange={(e) => setApplyValidOnly(e.target.checked)}
-                      className="h-4 w-4 rounded border-amber-400 text-indigo-600"
-                    />
-                    <span>
-                      Terapkan hanya {validation.valid_rows} baris yang valid dan lewati{' '}
-                      {validation.error_rows} baris error
-                    </span>
-                  </label>
-                ) : null}
+            {importResult.errors.length > 0 ? (
+              <div className="max-h-48 overflow-y-auto rounded-lg border border-rose-200 bg-rose-50/40 p-3">
+                {importResult.errors.map((err, idx) => (
+                  <div key={idx} className="py-0.5 text-rose-700">
+                    Row {err.row} ({err.employee_number}) · <strong>{err.field}</strong>: {err.message}
+                  </div>
+                ))}
               </div>
             ) : null}
-
-            <div className="flex justify-end gap-3">
-              <Button
-                type="button"
-                disabled={!canApply || applyMutation.isPending}
-                onClick={() => applyMutation.mutate()}
-              >
-                {applyMutation.isPending ? 'Menerapkan Impor...' : 'Terapkan Impor'}
-              </Button>
-            </div>
           </CardContent>
         </Card>
-      ) : null}
-
-      {applyResult ? (
-        <div
-          role="status"
-          className="flex flex-col gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/80 p-4 text-sm text-emerald-900 sm:flex-row sm:items-center sm:justify-between"
-        >
-          <div className="flex items-start gap-3">
-            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
-            <div>
-              <p className="font-semibold">
-                Impor selesai: {applyResult.imported_count} karyawan berhasil ditambahkan
-              </p>
-              <p className="mt-0.5 text-xs text-emerald-800">
-                Dilewati: {applyResult.skipped_count} baris · Nomor dibuat:{' '}
-                {applyResult.created_employee_numbers.join(', ') || '-'}
-              </p>
-            </div>
-          </div>
-          <Button size="sm" asChild>
-            <Link to="/employees">Lihat Daftar Karyawan</Link>
-          </Button>
-        </div>
       ) : null}
     </div>
   );

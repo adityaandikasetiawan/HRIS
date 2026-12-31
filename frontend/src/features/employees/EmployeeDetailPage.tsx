@@ -196,7 +196,7 @@ export function EmployeeDetailPage() {
     onSuccess: () => {
       notifySuccess(
         'Pengajuan perubahan data dikirim',
-        'Permintaan perubahan atribut sensitif masuk ke Antrean Persetujuan HRM (BL-01-02).'
+ 'Permintaan perubahan atribut sensitif masuk ke Antrean Persetujuan HRM.'
       );
       setChangeModalOpen(false);
       setChangeNewValue('');
@@ -458,7 +458,7 @@ export function EmployeeDetailPage() {
                 <div>
                   <CardTitle>Identitas Terenkripsi & BPJS</CardTitle>
                   <CardDescription>
-                    Perubahan atribut sensitif oleh karyawan memerlukan persetujuan HRM (BL-01-02).
+ Perubahan atribut sensitif oleh karyawan memerlukan persetujuan HRM.
                   </CardDescription>
                 </div>
               </div>
@@ -717,7 +717,7 @@ export function EmployeeDetailPage() {
               <div>
                 <CardTitle>Rekening Bank Payroll</CardTitle>
                 <CardDescription>
-                  Atribut sensitif; perubahan oleh karyawan diproses melalui persetujuan HRM (BL-01-02).
+ Atribut sensitif; perubahan oleh karyawan diproses melalui persetujuan HRM.
                 </CardDescription>
               </div>
             </div>
@@ -968,14 +968,14 @@ export function EmployeeDetailPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Sensitive Data Change Request Dialog (BL-01-02) */}
+ {/* Sensitive Data Change Request Dialog */}
       <Dialog open={changeModalOpen} onOpenChange={setChangeModalOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Ajukan Perubahan Data Sensitif</DialogTitle>
             <DialogDescription>
               Perubahan atribut sensitif (NIK, NPWP, rekening, status perkawinan, tanggungan, alamat)
-              masuk ke Antrean Persetujuan HRM (BL-01-02).
+ masuk ke Antrean Persetujuan HRM.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
@@ -1006,7 +1006,7 @@ export function EmployeeDetailPage() {
             <FormField
               label="Tanggal Efektif"
               htmlFor="sensitive_effective_date"
-              hint="Tanggal di masa depan akan dijadwalkan setelah disetujui HRM (BL-01-03)."
+ hint="Tanggal di masa depan akan dijadwalkan setelah disetujui HRM."
             >
               <Input
                 id="sensitive_effective_date"

@@ -156,7 +156,7 @@ export function AttendancePeriodLockPage() {
     <div className="space-y-6">
       <PageHeader
         title="Penguncian Periode Kehadiran"
-        description="Kunci cut-off periode (BL-09-05) dan kirim snapshot rekap efektif ke Payroll (INT-04 / BL-09-06)."
+ description="Kunci cut-off periode dan kirim snapshot rekap efektif ke Payroll (INT-04)."
       />
 
       {periodsQuery.isLoading ? (
@@ -272,7 +272,7 @@ export function AttendancePeriodLockPage() {
         open={Boolean(lockTarget)}
         onOpenChange={(o) => (!o ? setLockTarget(null) : null)}
         title={`Kunci Periode ${lockTarget?.label ?? ''}?`}
-        description="Setelah dikunci (BL-09-05), rekap kehadiran per karyawan akan langsung dikirim ke modul Payroll (INT-04 / BL-09-06). Koreksi setelah penguncian akan dicatat sebagai penyesuaian periode berikutnya (BRL-03)."
+ description="Setelah dikunci, rekap kehadiran per karyawan akan langsung dikirim ke modul Payroll (INT-04). Koreksi setelah penguncian akan dicatat sebagai penyesuaian periode berikutnya (BRL-03)."
         confirmLabel="Kunci & Kirim ke Payroll"
         isPending={lockMutation.isPending}
         onConfirm={() => {

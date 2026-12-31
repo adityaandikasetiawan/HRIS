@@ -207,7 +207,7 @@ export default function DocumentCategoriesPage() {
     <div className="space-y-6">
       <PageHeader
         title="Kategori Dokumen"
-        description="Atur klasifikasi akses default, masa retensi penghapusan lunak (BL-04-05), dan kewajiban tanggal kedaluwarsa per kategori."
+ description="Atur klasifikasi akses default, masa retensi penghapusan lunak, dan kewajiban tanggal kedaluwarsa per kategori."
         actions={
           canManage ? (
             <Button onClick={openCreate}>

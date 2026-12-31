@@ -189,7 +189,7 @@ export function AttendanceTodayPage() {
         >
           <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
           <div>
-            <p className="font-semibold">Periode kehadiran bulan ini telah dikunci (BL-09-05).</p>
+            <p className="font-semibold">Periode kehadiran bulan ini telah dikunci.</p>
             <p className="text-xs text-amber-800">
               Setiap pengajuan koreksi untuk tanggal di periode terkunci akan dicatat sebagai
               penyesuaian periode berikutnya (BRL-03).
@@ -210,7 +210,7 @@ export function AttendanceTodayPage() {
               <p className="text-xs text-blue-800">
                 Usulan: {ctx.pending_correction.requested_clock_in ?? '--:--'} →{' '}
                 {ctx.pending_correction.requested_clock_out ?? '--:--'} · Nilai asli tetap tersimpan
-                hingga disetujui (BL-09-04).
+                hingga disetujui.
               </p>
             </div>
           </div>
@@ -250,7 +250,7 @@ export function AttendanceTodayPage() {
                     {ctx.active_shift.shift_name} ({ctx.active_shift.start_time}–
                     {ctx.active_shift.end_time})
                   </span>{' '}
-                  · Toleransi {ctx.active_shift.grace_period_minutes} mnt (BL-09-02)
+                  · Toleransi {ctx.active_shift.grace_period_minutes} mnt
                 </CardDescription>
               </div>
               <Badge
@@ -323,7 +323,7 @@ export function AttendanceTodayPage() {
                 </div>
                 <p className="mt-1 text-xs text-slate-500">
                   Batas: {ctx.policy.geofence_radius_meters}m · Mode:{' '}
-                  {ctx.policy.geofence_enforcement === 'REJECT' ? 'Tolak' : 'Tandai'} (BL-09-03)
+                  {ctx.policy.geofence_enforcement === 'REJECT' ? 'Tolak' : 'Tandai'}
                 </p>
               </div>
             </div>
@@ -484,7 +484,7 @@ export function AttendanceTodayPage() {
           <CardHeader className="border-b border-slate-100 pb-4">
             <CardTitle className="text-base">Log Percobaan Hari Ini</CardTitle>
             <CardDescription>
-              Jendela anti-duplikasi: {ctx.policy.duplicate_window_minutes} menit (BL-09-01).
+              Jendela anti-duplikasi: {ctx.policy.duplicate_window_minutes} menit.
             </CardDescription>
           </CardHeader>
           <CardContent className="pt-4">

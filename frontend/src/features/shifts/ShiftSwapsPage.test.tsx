@@ -80,7 +80,8 @@ describe('ShiftSwapsPage (SCR-HR10-03 · BL-10-02)', () => {
     renderPage();
 
     expect(await screen.findByText('Siti Rahma')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Setujui' }));
+    fireEvent.click(screen.getByRole('button', { name: /Aksi tukar shift Siti Rahma/i }));
+    fireEvent.click(screen.getByText('Setujui'));
     fireEvent.click(screen.getByRole('button', { name: /Konfirmasi Setujui/i }));
 
     await waitFor(() => {
@@ -104,7 +105,7 @@ describe('ShiftSwapsPage (SCR-HR10-03 · BL-10-02)', () => {
     renderPage();
 
     expect(await screen.findByText('Siti Rahma')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Setujui' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Aksi tukar shift/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Ajukan Tukar Shift/i })).toBeInTheDocument();
   });
 
